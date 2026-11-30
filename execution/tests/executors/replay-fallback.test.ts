@@ -3,9 +3,12 @@ import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
-import type { ExecutionDump } from '@midscene/core';
+import type { ExecutionDump, LocateResultElement } from '@midscene/core';
+import { runTask } from '../../cua/task/execution.js';
+import { createKeyboardTypeTextAction } from '../../executors/keyboard-type-action.js';
 import { executeMidsceneYaml } from '../../executors/midscene-yaml.js';
 import { replayFailure, recoveryPrompt } from '../../executors/midscene-replay-recovery.js';
+import { createTaskFixture } from '../helpers/task-fixture.js';
 
 const taskPrompt = { prompt: 'step-001: 打开列表\nstep-002: 选择条目\nstep-003: 完成操作', images: [] };
 
@@ -38,6 +41,54 @@ function modelEnvironment(): () => void {
       else process.env[key] = value;
     }
   };
+}
+
+for (const pasteSucceeds of [true, false]) {
+  test(pasteSucceeds ? 'Replay 输入中文后继续下一步' : 'Replay 中文补试失败后才启动 Adaptive', async (t) => {
+    const root = await mkdtemp(path.join(os.tmpdir(), 'cua-replay-input-'));
+    t.after(modelEnvironment());
+    await createTaskFixture(root);
+    const input = 'mixed-\u{20000}中文-12，';
+    const target: LocateResultElement = {
+      description: '搜索框', center: [10, 20], rect: { left: 1, top: 2, width: 30, height: 40 },
+    };
+    const actions: string[] = [];
+    const run = await runTask({
+      scene: 'browser-demo', task: 'search-demo', catalog: { userProjectsRoot: root },
+      inputs: { 'step-001-input': input }, runsRoot: root,
+      executor: options => executeMidsceneYaml({
+        ...options,
+        agentFactory: async (_options, retryOptions) => {
+          const keyboardTypeText = createKeyboardTypeTextAction(retryOptions);
+          keyboardTypeText.setPressKey(async key => { actions.push(key); });
+          keyboardTypeText.setReplaceText(async (value, locate) => {
+            assert.equal(value, input);
+            assert.equal(locate, target);
+            actions.push('replace');
+            if (!pasteSucceeds) throw new Error('无法粘贴');
+          });
+          return {
+            getActionSpace: async () => [keyboardTypeText.action],
+            callActionInActionSpace: async (name: string, params: { value: string; mode: 'replace' }) => {
+              assert.equal(name, 'KeyboardTypeText');
+              return keyboardTypeText.action.call({ ...params, locate: target });
+            },
+            aiTap: async () => { actions.push('next'); },
+            aiAct: async () => {
+              assert.equal(retryOptions?.isReplay(), false);
+              actions.push('adaptive');
+              return '已接续';
+            },
+            runYaml: async () => { throw new Error('应使用 Replay 播放器'); },
+            destroy: async () => undefined,
+          };
+        },
+      }),
+    });
+    assert.equal(run.executorResult.status, 'succeeded');
+    assert.deepEqual(actions, ['replace', pasteSucceeds ? 'next' : 'adaptive']);
+    assert.equal(run.executorResult.fallback?.failedStep, pasteSucceeds ? undefined : 'step-001');
+  });
 }
 
 test('Replay 中途失败后由同一 Agent 接续并保留单份结果', async () => {

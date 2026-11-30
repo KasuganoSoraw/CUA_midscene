@@ -11,6 +11,7 @@ import {
   type ComputerAgentOptions,
 } from './computer-agent.js';
 import { checkRequiredModelEnv, warnIfNodeVersionIsOld } from './env.js';
+import type { ChineseInputRetryOptions } from './keyboard-type-action.js';
 import {
   existingMidsceneHtmlReport,
   injectShrinkBannerIntoReport,
@@ -34,10 +35,11 @@ export interface MidsceneYamlExecutionOptions {
   runDirectory: string;
   dryRun: boolean;
   captureAiActOutput?: boolean;
+  replay?: boolean;
   replayFallback?: ReplayRecoveryOptions;
   abortSignal?: AbortSignal;
   onProgress?: ExecutionProgressSink;
-  agentFactory?: (options: ComputerAgentOptions) => Promise<AgentLike>;
+  agentFactory?: (options: ComputerAgentOptions, retryOptions?: ChineseInputRetryOptions) => Promise<AgentLike>;
 }
 
 async function writeResult(resultPath: string, result: ExecutorResult): Promise<void> {
@@ -241,7 +243,10 @@ async function runMidsceneScript(
   const observer = createMidsceneExecutionObserver(progress);
   try {
     setYamlEnvironment(options.runDirectory);
-    agent = await (options.agentFactory ?? createKeyboardEnabledComputerAgent)(yamlAgentOptions(script));
+    agent = await (options.agentFactory ?? createKeyboardEnabledComputerAgent)(yamlAgentOptions(script), {
+      isReplay: () => phase === 'replay' && (options.replay === true || options.replayFallback !== undefined),
+      abortSignal: options.abortSignal,
+    });
     if (agent.addDumpUpdateListener) {
       removeDumpListener = agent.addDumpUpdateListener(observer.listener);
     } else if (options.onProgress) {
