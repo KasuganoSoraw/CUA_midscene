@@ -15,11 +15,20 @@ export interface KeyboardTypeTextParam {
 }
 
 type PressKey = (keyName: string, target?: LocateResultElement) => Promise<void>;
+type ReplaceText = (value: string, target: LocateResultElement) => Promise<void>;
+
+export interface ChineseInputRetryOptions {
+  isReplay: () => boolean;
+  abortSignal?: AbortSignal;
+}
 
 export interface KeyboardTypeTextActionBundle {
   action: DeviceAction<KeyboardTypeTextParam, void>;
   setPressKey: (pressKey: PressKey) => void;
+  setReplaceText: (replaceText: ReplaceText) => void;
 }
+
+class UnsupportedKeyboardCharacterError extends Error {}
 
 const DEFAULT_KEY_DELAY_MS = 50;
 
@@ -95,7 +104,9 @@ export function textToKeyboardSequence(value: string): string[] {
       continue;
     }
 
-    throw new Error(`KeyboardTypeText 不支持字符 "${char}" (${charCodePoint(char)})，仅支持 ASCII 键盘输入`);
+    throw new UnsupportedKeyboardCharacterError(
+      `KeyboardTypeText 不支持字符 "${char}" (${charCodePoint(char)})，仅支持 ASCII 键盘输入`,
+    );
   }
 
   return keys;
@@ -116,10 +127,23 @@ async function pressWithDelay(
   await delay(keyDelayMs);
 }
 
-export function createKeyboardTypeTextAction(): KeyboardTypeTextActionBundle {
+async function tryChineseInputRetry(
+  param: KeyboardTypeTextParam, options?: ChineseInputRetryOptions, replaceText?: ReplaceText,
+): Promise<boolean> {
+  if (!options?.isReplay() || !replaceText || !param.locate || (param.mode ?? 'replace') !== 'replace'
+    || !/\p{Script=Han}/u.test(param.value)) return false;
+
+  if (options.abortSignal?.aborted) throw new Error('电脑操作已取消');
+  await replaceText(param.value, param.locate);
+  if (options.abortSignal?.aborted) throw new Error('电脑操作已取消');
+  return true;
+}
+
+export function createKeyboardTypeTextAction(retryOptions?: ChineseInputRetryOptions): KeyboardTypeTextActionBundle {
   let pressKey: PressKey = async () => {
     throw new Error('KeyboardTypeText 尚未绑定 KeyboardPress 动作');
   };
+  let replaceText: ReplaceText | undefined;
 
   const action: DeviceAction<KeyboardTypeTextParam, void> = {
     name: 'KeyboardTypeText',
@@ -134,25 +158,27 @@ export function createKeyboardTypeTextAction(): KeyboardTypeTextActionBundle {
         throw new Error('KeyboardTypeText 参数 value 必须是字符串');
       }
 
-      const mode = param.mode === 'append' ? 'typeOnly' : (param.mode ?? 'replace');
+      const mode = param.mode ?? 'replace';
+      let keys: string[];
+      try {
+        keys = mode === 'clear' ? [] : textToKeyboardSequence(param.value);
+      } catch (error) {
+        if (error instanceof UnsupportedKeyboardCharacterError
+          && await tryChineseInputRetry(param, retryOptions, replaceText)) return;
+        throw error;
+      }
+
       const keyDelayMs = param.keyDelayMs ?? DEFAULT_KEY_DELAY_MS;
-      let shouldFocusTarget = Boolean(param.locate);
-
-      if (mode === 'replace') {
-        await pressWithDelay(pressKey, 'Control+A', keyDelayMs, param.locate);
-        shouldFocusTarget = false;
-        await pressWithDelay(pressKey, 'Backspace', keyDelayMs);
-      }
-
-      if (mode === 'clear') {
+      let target = param.locate;
+      if (mode === 'replace' || mode === 'clear') {
         await pressWithDelay(pressKey, 'Control+A', keyDelayMs, param.locate);
         await pressWithDelay(pressKey, 'Backspace', keyDelayMs);
-        return;
+        target = undefined;
       }
 
-      for (const keyName of textToKeyboardSequence(param.value)) {
-        await pressWithDelay(pressKey, keyName, keyDelayMs, shouldFocusTarget ? param.locate : undefined);
-        shouldFocusTarget = false;
+      for (const keyName of keys) {
+        await pressWithDelay(pressKey, keyName, keyDelayMs, target);
+        target = undefined;
       }
     },
     paramSchema: keyboardTypeTextParamSchema as unknown as DeviceAction<KeyboardTypeTextParam, void>['paramSchema'],
@@ -162,6 +188,9 @@ export function createKeyboardTypeTextAction(): KeyboardTypeTextActionBundle {
     action,
     setPressKey: (nextPressKey) => {
       pressKey = nextPressKey;
+    },
+    setReplaceText: (nextReplaceText) => {
+      replaceText = nextReplaceText;
     },
   };
 }

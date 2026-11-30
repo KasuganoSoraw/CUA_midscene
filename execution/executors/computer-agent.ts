@@ -1,5 +1,5 @@
 import { agentForComputer } from '@midscene/computer';
-import { createKeyboardTypeTextAction } from './keyboard-type-action.js';
+import { createKeyboardTypeTextAction, type ChineseInputRetryOptions } from './keyboard-type-action.js';
 
 export type ComputerAgent = Awaited<ReturnType<typeof agentForComputer>>;
 export type ComputerAgentOptions = NonNullable<Parameters<typeof agentForComputer>[0]>;
@@ -18,8 +18,9 @@ export const keyboardInputAiActContext = `文本输入必须遵守以下规则�
 
 export async function createKeyboardEnabledComputerAgent(
   options: ComputerAgentOptions,
+  retryOptions?: ChineseInputRetryOptions,
 ): Promise<ComputerAgent> {
-  const keyboardTypeText = createKeyboardTypeTextAction();
+  const keyboardTypeText = createKeyboardTypeTextAction(retryOptions);
   const customActions = [...(options.customActions ?? []), keyboardTypeText.action];
   // 显式传入的 cache / screenshotShrinkFactor 配置优先（例如 YAML agent 段），
   // 环境变量兜底
@@ -43,6 +44,7 @@ export async function createKeyboardEnabledComputerAgent(
   keyboardTypeText.setPressKey(async (keyName, target) => {
     await keyboard.keyboardPress(keyName, { target });
   });
+  keyboardTypeText.setReplaceText((value, target) => keyboard.typeText(value, { target, replace: true }));
   return agent;
 }
 

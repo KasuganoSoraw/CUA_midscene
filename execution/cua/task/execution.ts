@@ -251,19 +251,17 @@ async function execute(
   dryRun: boolean,
   executor: typeof executeMidsceneYaml,
   onProgress?: ExecutionProgressSink,
-  captureAiActOutput = false,
   abortSignal?: AbortSignal,
-  replayFallback?: MidsceneYamlExecutionOptions['replayFallback'],
+  modeOptions?: Pick<MidsceneYamlExecutionOptions, 'captureAiActOutput' | 'replay' | 'replayFallback'>,
 ): Promise<ExecutorResult> {
   const options: MidsceneYamlExecutionOptions = {
     yamlPath,
     resultPath: path.join(runDirectory, 'execution-result.json'),
     runDirectory,
     dryRun,
-    ...(captureAiActOutput ? { captureAiActOutput: true } : {}),
     ...(onProgress === undefined ? {} : { onProgress }),
     ...(abortSignal === undefined ? {} : { abortSignal }),
-    ...(replayFallback === undefined ? {} : { replayFallback }),
+    ...modeOptions,
   };
   return executor(options);
 }
@@ -288,9 +286,8 @@ export async function runTask(options: ExecutionOptions): Promise<TaskRun> {
       options.dryRun ?? false,
       options.executor ?? executeMidsceneYaml,
       options.onProgress,
-      false,
       options.abortSignal,
-      replayFallback,
+      { replay: true, ...(replayFallback && { replayFallback }) },
     );
     return { resolved, resolvedTaskPath, executorResult };
   });
@@ -320,8 +317,8 @@ export async function runRecordedTaskAiAct(options: ExecutionOptions): Promise<R
       options.dryRun ?? false,
       options.executor ?? executeMidsceneYaml,
       options.onProgress,
-      true,
       options.abortSignal,
+      { captureAiActOutput: true },
     );
     return { resolved, resolvedTaskPath, promptPath, aiActYamlPath, executorResult };
   });
