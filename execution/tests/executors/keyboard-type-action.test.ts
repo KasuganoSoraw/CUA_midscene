@@ -52,3 +52,53 @@ test('已取消的 Replay 不粘贴中文输入', async () => {
   keyboardTypeText.setReplaceText(async () => { assert.fail('取消后不应粘贴'); });
   await assert.rejects(async () => keyboardTypeText.action.call({ locate: target, value: '中文' }), /已取消/);
 });
+
+test('输入开始前取消时不发送清空按键', async () => {
+  const keyboardTypeText = createKeyboardTypeTextAction({ abortSignal: AbortSignal.abort() });
+  keyboardTypeText.setPressKey(async () => { assert.fail('取消后不应按键'); });
+  await assert.rejects(async () => keyboardTypeText.action.call({ locate: target, value: 'abc' }), /电脑操作已取消/);
+});
+
+test('替换和清空模式在全选期间取消时不发送 Backspace', async () => {
+  for (const mode of ['replace', 'clear'] as const) {
+    const controller = new AbortController();
+    const keyboardTypeText = createKeyboardTypeTextAction({ abortSignal: controller.signal });
+    const pressedKeys: string[] = [];
+    keyboardTypeText.setPressKey(async key => {
+      pressedKeys.push(key);
+      controller.abort();
+    });
+    await assert.rejects(async () => keyboardTypeText.action.call({ value: 'abc', mode }), /电脑操作已取消/);
+    assert.deepEqual(pressedKeys, ['Control+A']);
+  }
+});
+
+for (const [stopAfter, expectedKeys] of [['a', ['a']], ['c', ['a', 'b', 'c']]] as const) {
+  test(`按键 ${stopAfter} 执行期间取消时返回取消异常`, async () => {
+    const controller = new AbortController();
+    const keyboardTypeText = createKeyboardTypeTextAction({ abortSignal: controller.signal });
+    const pressedKeys: string[] = [];
+    keyboardTypeText.setPressKey(async key => {
+      pressedKeys.push(key);
+      if (key === stopAfter) controller.abort();
+    });
+    await assert.rejects(async () => keyboardTypeText.action.call({
+      value: 'abc', mode: 'typeOnly', keyDelayMs: 0,
+    }), /电脑操作已取消/);
+    assert.deepEqual(pressedKeys, expectedKeys);
+  });
+}
+
+test('按键间延迟收到取消立即结束', { timeout: 2000 }, async () => {
+  const controller = new AbortController();
+  const keyboardTypeText = createKeyboardTypeTextAction({ abortSignal: controller.signal });
+  const pressedKeys: string[] = [];
+  keyboardTypeText.setPressKey(async key => {
+    pressedKeys.push(key);
+    setImmediate(() => controller.abort());
+  });
+  await assert.rejects(async () => keyboardTypeText.action.call({
+    value: 'ab', mode: 'append', keyDelayMs: 5000,
+  }), /电脑操作已取消/);
+  assert.deepEqual(pressedKeys, ['a']);
+});

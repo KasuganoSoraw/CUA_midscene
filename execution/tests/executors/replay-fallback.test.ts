@@ -75,7 +75,7 @@ for (const pasteSucceeds of [true, false]) {
             },
             aiTap: async () => { actions.push('next'); },
             aiAct: async () => {
-              assert.equal(retryOptions?.isReplay(), false);
+              assert.equal(retryOptions?.isReplay?.(), false);
               actions.push('adaptive');
               return '已接续';
             },
@@ -275,6 +275,44 @@ test('Replay 取消时不启动 Adaptive', async () => {
     assert.equal(result.fallback, undefined);
     assert.equal(calls, 1);
   } finally { restore(); }
+});
+
+test('Replay 逐键输入取消后停止后续按键、步骤和 Adaptive', async (t) => {
+  const paths = await fixture();
+  t.after(modelEnvironment());
+  await writeFile(paths.yamlPath, `computer: {}
+tasks:
+  - name: step-001 | input
+    flow:
+      - KeyboardTypeText: { value: abc, mode: typeOnly, keyDelayMs: 0 }
+  - name: step-002 | click
+    flow:
+      - ai: 完成操作
+`, 'utf8');
+  const controller = new AbortController();
+  const actions: string[] = [];
+  await assert.rejects(executeMidsceneYaml({
+    ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+    abortSignal: controller.signal,
+    agentFactory: async (_options, keyboardOptions) => {
+      const keyboardTypeText = createKeyboardTypeTextAction(keyboardOptions);
+      keyboardTypeText.setPressKey(async key => {
+        actions.push(key);
+        controller.abort();
+      });
+      return {
+        getActionSpace: async () => [keyboardTypeText.action],
+        callActionInActionSpace: async (_name: string, params: { value: string; mode: 'typeOnly'; keyDelayMs: number }) =>
+          keyboardTypeText.action.call(params),
+        aiAct: async () => { actions.push('aiAct'); return '已执行'; },
+        runYaml: async () => { throw new Error('应使用 Replay 播放器'); },
+        destroy: async () => undefined,
+      };
+    },
+  }), /电脑操作已取消/);
+  const result = JSON.parse(await readFile(paths.resultPath, 'utf8'));
+  assert.deepEqual(actions, ['a']);
+  assert.equal(result.fallback, undefined);
 });
 
 test('Adaptive 接收取消信号并停止本次回退', async () => {

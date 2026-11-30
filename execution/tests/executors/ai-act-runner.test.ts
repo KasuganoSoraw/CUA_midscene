@@ -61,7 +61,8 @@ test('原生 aiAct 直接调用 Agent 并在成功后销毁和恢复环境', asy
       abortSignal: controller.signal,
       displayId: '1',
       onProgress: (event) => { progress.push(event.data.status); },
-      agentFactory: async (options) => {
+      agentFactory: async (options, keyboardOptions) => {
+        assert.equal(keyboardOptions?.abortSignal, controller.signal);
         assert.equal(options.displayId, '1');
         assert.equal(options.generateReport, true);
         assert.equal(options.reportFileName, 'execution-report');

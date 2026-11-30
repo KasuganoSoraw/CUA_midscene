@@ -14,6 +14,7 @@ import {
   type ComputerAgentOptions,
 } from './computer-agent.js';
 import { checkRequiredModelEnv, warnIfNodeVersionIsOld } from './env.js';
+import type { ChineseInputRetryOptions } from './keyboard-type-action.js';
 import {
   existingMidsceneHtmlReport,
   injectShrinkBannerIntoReport,
@@ -38,7 +39,7 @@ export interface MidsceneAiActExecutionOptions {
   displayId?: string;
   abortSignal?: AbortSignal;
   onProgress?: ExecutionProgressSink;
-  agentFactory?: (options: ComputerAgentOptions) => Promise<AgentLike>;
+  agentFactory?: (options: ComputerAgentOptions, retryOptions?: ChineseInputRetryOptions) => Promise<AgentLike>;
 }
 
 async function writeResult(
@@ -102,7 +103,7 @@ async function runAiAct(
       groupName: 'native-ai-act',
       groupDescription: '执行原生 Midscene aiAct 电脑操作',
       aiActContext: keyboardInputAiActContext,
-    });
+    }, { abortSignal: options.abortSignal });
     if (agent.addDumpUpdateListener) {
       removeDumpListener = agent.addDumpUpdateListener(observer.listener);
     } else if (options.onProgress) {
