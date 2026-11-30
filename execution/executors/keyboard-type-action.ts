@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import {
   getMidsceneLocationSchema,
   z,
@@ -18,7 +19,7 @@ type PressKey = (keyName: string, target?: LocateResultElement) => Promise<void>
 type ReplaceText = (value: string, target: LocateResultElement) => Promise<void>;
 
 export interface ChineseInputRetryOptions {
-  isReplay: () => boolean;
+  isReplay?: () => boolean;
   abortSignal?: AbortSignal;
 }
 
@@ -112,31 +113,89 @@ export function textToKeyboardSequence(value: string): string[] {
   return keys;
 }
 
-async function delay(ms: number): Promise<void> {
+function throwIfCancelled(signal?: AbortSignal): void {
+  if (signal?.aborted) throw new Error('电脑操作已取消');
+}
+
+async function delay(ms: number, signal?: AbortSignal): Promise<void> {
   if (ms <= 0) return;
-  await new Promise((resolve) => setTimeout(resolve, ms));
+  try {
+    await sleep(ms, undefined, { signal });
+  } catch (error) {
+    throwIfCancelled(signal);
+    throw error;
+  }
 }
 
 async function pressWithDelay(
   pressKey: PressKey,
   keyName: string,
   keyDelayMs: number,
+  signal?: AbortSignal,
   target?: LocateResultElement,
 ): Promise<void> {
-  await pressKey(keyName, target);
-  await delay(keyDelayMs);
+  throwIfCancelled(signal);
+  try {
+    await pressKey(keyName, target);
+  } finally {
+    throwIfCancelled(signal);
+  }
+  await delay(keyDelayMs, signal);
 }
 
 async function tryChineseInputRetry(
   param: KeyboardTypeTextParam, options?: ChineseInputRetryOptions, replaceText?: ReplaceText,
 ): Promise<boolean> {
-  if (!options?.isReplay() || !replaceText || !param.locate || (param.mode ?? 'replace') !== 'replace'
+  if (!options?.isReplay?.() || !replaceText || !param.locate || (param.mode ?? 'replace') !== 'replace'
     || !/\p{Script=Han}/u.test(param.value)) return false;
 
-  if (options.abortSignal?.aborted) throw new Error('电脑操作已取消');
-  await replaceText(param.value, param.locate);
-  if (options.abortSignal?.aborted) throw new Error('电脑操作已取消');
+  throwIfCancelled(options.abortSignal);
+  try {
+    await replaceText(param.value, param.locate);
+  } finally {
+    throwIfCancelled(options.abortSignal);
+  }
   return true;
+}
+
+async function callKeyboardTypeText(
+  param: KeyboardTypeTextParam,
+  pressKey: PressKey,
+  replaceText?: ReplaceText,
+  retryOptions?: ChineseInputRetryOptions,
+): Promise<void> {
+  const signal = retryOptions?.abortSignal;
+  throwIfCancelled(signal);
+  if (!param || typeof param.value !== 'string') {
+    throw new Error('KeyboardTypeText 参数 value 必须是字符串');
+  }
+
+  const mode = param.mode ?? 'replace';
+  let keys: string[];
+  try {
+    keys = mode === 'clear' ? [] : textToKeyboardSequence(param.value);
+  } catch (error) {
+    if (error instanceof UnsupportedKeyboardCharacterError
+      && await tryChineseInputRetry(param, retryOptions, replaceText)) {
+      throwIfCancelled(signal);
+      return;
+    }
+    throw error;
+  }
+
+  const keyDelayMs = param.keyDelayMs ?? DEFAULT_KEY_DELAY_MS;
+  let target = param.locate;
+  if (mode === 'replace' || mode === 'clear') {
+    await pressWithDelay(pressKey, 'Control+A', keyDelayMs, signal, target);
+    await pressWithDelay(pressKey, 'Backspace', keyDelayMs, signal);
+    target = undefined;
+  }
+
+  for (const keyName of keys) {
+    await pressWithDelay(pressKey, keyName, keyDelayMs, signal, target);
+    target = undefined;
+  }
+  throwIfCancelled(signal);
 }
 
 export function createKeyboardTypeTextAction(retryOptions?: ChineseInputRetryOptions): KeyboardTypeTextActionBundle {
@@ -153,34 +212,7 @@ export function createKeyboardTypeTextAction(retryOptions?: ChineseInputRetryOpt
       value: '47405',
       mode: 'replace',
     },
-    call: async (param) => {
-      if (!param || typeof param.value !== 'string') {
-        throw new Error('KeyboardTypeText 参数 value 必须是字符串');
-      }
-
-      const mode = param.mode ?? 'replace';
-      let keys: string[];
-      try {
-        keys = mode === 'clear' ? [] : textToKeyboardSequence(param.value);
-      } catch (error) {
-        if (error instanceof UnsupportedKeyboardCharacterError
-          && await tryChineseInputRetry(param, retryOptions, replaceText)) return;
-        throw error;
-      }
-
-      const keyDelayMs = param.keyDelayMs ?? DEFAULT_KEY_DELAY_MS;
-      let target = param.locate;
-      if (mode === 'replace' || mode === 'clear') {
-        await pressWithDelay(pressKey, 'Control+A', keyDelayMs, param.locate);
-        await pressWithDelay(pressKey, 'Backspace', keyDelayMs);
-        target = undefined;
-      }
-
-      for (const keyName of keys) {
-        await pressWithDelay(pressKey, keyName, keyDelayMs, target);
-        target = undefined;
-      }
-    },
+    call: (param) => callKeyboardTypeText(param, pressKey, replaceText, retryOptions),
     paramSchema: keyboardTypeTextParamSchema as unknown as DeviceAction<KeyboardTypeTextParam, void>['paramSchema'],
   };
 
