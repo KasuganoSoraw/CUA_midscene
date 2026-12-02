@@ -2,6 +2,7 @@ import { readRuntimeEnvironmentValue } from '../environment.js';
 import { packageRoot } from '../package-root.js';
 
 export const gdeclawApiBaseUrlEnv = 'GDECLAW_API_BASE_URL';
+export const gdeclawCuaTokenEnv = 'GDECLAW_CUA_TOKEN';
 
 export async function resolveGdeApiEndpoint(route: string, executionRoot = packageRoot): Promise<URL> {
   const base = await readRuntimeEnvironmentValue(gdeclawApiBaseUrlEnv, executionRoot);
@@ -13,4 +14,10 @@ export async function resolveGdeApiEndpoint(route: string, executionRoot = packa
     throw new Error('GDECLAW_API_BASE_URL 必须使用 HTTP(S)，且不能包含用户凭据');
   }
   return url;
+}
+
+/** GDEClaw 宿主派生本进程时注入的机器令牌；回调宿主 API 时携带。 */
+export async function gdeAuthHeaders(executionRoot = packageRoot): Promise<Record<string, string>> {
+  const token = await readRuntimeEnvironmentValue(gdeclawCuaTokenEnv, executionRoot);
+  return token ? { 'x-gdeclaw-cua-token': token } : {};
 }
