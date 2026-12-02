@@ -1,4 +1,4 @@
-import { resolveGdeApiEndpoint } from './host-api.js';
+import { gdeAuthHeaders, resolveGdeApiEndpoint } from './host-api.js';
 import { classifyGdeNetworkError } from './host-network.js';
 import { errorNodes, requestAddress } from './import-error.js';
 import { requireSkillName } from './paths.js';
@@ -102,8 +102,9 @@ export async function deleteHostSkill(options: { skillName: string; executionRoo
   const name = requireSkillName(options.skillName);
   const url = await resolveGdeApiEndpoint(`/api/skills/${encodeURIComponent(name)}`, options.executionRoot);
   const signal = AbortSignal.timeout(dependencies.timeoutMs ?? 60_000);
+  const headers = await gdeAuthHeaders(options.executionRoot);
   let response: Response;
-  try { response = await (dependencies.fetch ?? fetch)(url, { method: 'DELETE', signal, redirect: 'error' }); }
+  try { response = await (dependencies.fetch ?? fetch)(url, { method: 'DELETE', signal, redirect: 'error', headers }); }
   catch (error) { throw networkDeleteError(url, error, signal.aborted); }
   await verifyDeletion(response, url, signal);
 }

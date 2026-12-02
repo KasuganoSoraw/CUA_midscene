@@ -1,5 +1,5 @@
 import { readFile } from 'node:fs/promises';
-import { resolveGdeApiEndpoint } from './host-api.js';
+import { gdeAuthHeaders, resolveGdeApiEndpoint } from './host-api.js';
 export { gdeclawApiBaseUrlEnv } from './host-api.js';
 import { requireSkillName } from './paths.js';
 import { httpImportError, networkImportError, responseImportError, type ImportContext } from './import-failure.js';
@@ -54,9 +54,10 @@ export async function importSkillArchive(options: {
   const bytes = await readFile(options.zipPath);
   form.append('file', new Blob([new Uint8Array(bytes)], { type: 'application/zip' }), `${requireSkillName(options.skillName)}.zip`);
   const signal = AbortSignal.timeout(dependencies.timeoutMs ?? 60_000);
+  const headers = await gdeAuthHeaders();
   let response: Response;
   try {
-    response = await (dependencies.fetch ?? fetch)(options.url, { method: 'POST', body: form, signal, redirect: 'error' });
+    response = await (dependencies.fetch ?? fetch)(options.url, { method: 'POST', body: form, signal, redirect: 'error', headers });
   } catch (error) {
     throw networkImportError(options, error, signal.aborted);
   }
