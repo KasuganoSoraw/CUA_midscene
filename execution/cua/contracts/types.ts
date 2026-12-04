@@ -178,6 +178,9 @@ export interface ShowuiTrace {
 
 export interface ProcessedLogStep {
   timestamp: number;
+  start_timestamp?: number;
+  end_timestamp?: number;
+  screenshot_timestamp?: number;
   scroll_end_timestamp?: number;
   action?: string;
   clipboard_text?: string;

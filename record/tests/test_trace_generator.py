@@ -182,7 +182,7 @@ class TraceGeneratorOperationTest(unittest.TestCase):
                 patch.object(generator, "_step_images", return_value=(None, None)),
                 patch.object(generator, "_request_caption", return_value=caption),
             ):
-                result = generator._trace_step(item, item, "unused", "", [], 1, 1.0, "Paste text")
+                result = generator._trace_step(item, "unused", "", [], 1, 1.0, "Paste text")
             self.assertEqual(" 中文\n", result["operation"]["value"])
 
     def test_openai_request_can_disable_ssl_verification(self):
@@ -632,11 +632,31 @@ class AiActTraceTest(unittest.TestCase):
         self.assertIn("Operation.type 必须是 aiAct", prompt)
         self.generator._request_caption = Mock(return_value={
             "action": "拖动矩形", "operation": {"type": "aiAct", "prompt": "按住矩形拖到右侧并释放"}})
-        caption = self.generator._trace_step(drag, drag, "shots", "移动矩形", [], 1, 1.0, "DragStart at")
+        caption = self.generator._trace_step(drag, "shots", "移动矩形", [], 1, 1.0, "DragStart at")
         self.assertEqual(caption["operation"]["type"], "aiAct")
         with self.assertRaisesRegex(RuntimeError, "缺少完整拖拽路径"):
-            self.generator._trace_step({**drag, "path": [drag["path"][0]]}, drag,
+            self.generator._trace_step({**drag, "path": [drag["path"][0]]},
                                        "shots", "移动矩形", [], 1, 1.0, "DragStart at")
+
+    def test_steps_with_the_same_timestamp_keep_their_own_screenshots(self):
+        items = [
+            {"timestamp": 4.5, "action": "Type: hello", "screenshot_full": "1.400s.jpg"},
+            {"timestamp": 4.5, "action": "Type: world", "screenshot_full": "4.400s.jpg"},
+        ]
+        caption = {"action": "输入", "operation": {
+            "type": "input", "prompt": "输入", "locatePrompt": "搜索框", "value": "hello",
+        }}
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp) / "processed.json"
+            source.write_text(json.dumps(items), encoding="utf-8")
+            with (
+                patch.object(self.generator, "_step_images", return_value=(None, None)) as images,
+                patch.object(self.generator, "_request_caption", return_value=caption),
+            ):
+                self.generator.generate_trace(str(source), tmp, str(Path(tmp) / "trace.json"))
+        self.assertEqual(["1.400s.jpg", "4.400s.jpg"], [
+            call.args[0]["screenshot_full"] for call in images.call_args_list
+        ])
 
     def test_scroll_model_wait_response_retries_as_ai_act(self):
         scroll = {"timestamp": 1.0, "action": "ScrollDown at", "scroll_count": 8}
@@ -644,7 +664,7 @@ class AiActTraceTest(unittest.TestCase):
             {"action": "向下滚动", "operation": {"type": "wait", "condition": "滚动完成"}},
             {"action": "向下滚动", "operation": {"type": "aiAct", "prompt": "在网元列表区域向下滚动"}},
         ])
-        caption = self.generator._trace_step(scroll, scroll, "shots", "查找网元", [], 1, 1.0, "ScrollDown at")
+        caption = self.generator._trace_step(scroll, "shots", "查找网元", [], 1, 1.0, "ScrollDown at")
         self.assertEqual(caption["operation"]["type"], "aiAct")
         self.assertEqual(self.generator._request_caption.call_count, 2)
 

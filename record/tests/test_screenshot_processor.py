@@ -74,6 +74,18 @@ class ScreenshotProcessorReferenceImageTest(unittest.TestCase):
             self.assertEqual("中文", processed[0]["clipboard_text"])
             self.assertNotIn("screenshot_reference", processed[0])
 
+    def test_typing_uses_the_frame_before_input_begins(self):
+        action = {"timestamp": 4.5, "start_timestamp": 1.5, "end_timestamp": 4.5, "action": "Type: hello"}
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.object(self.extractor, "_get_frame_at", return_value=self.frame.copy()) as get_frame,
+        ):
+            processed = self.extractor.process_actions([action], "recording.mp4", Path(tmp), False, 1.0, 1.0)
+        get_frame.assert_called_once_with("recording.mp4", 1.4)
+        self.assertEqual(1.4, processed[0]["screenshot_timestamp"])
+        self.assertEqual("screenshots/1.400s.jpg", processed[0]["screenshot_full"])
+        self.assertEqual(4.5, processed[0]["end_timestamp"])
+
     def test_click_marker_is_small_and_translucent(self):
         actions = [
             {

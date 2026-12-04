@@ -236,6 +236,24 @@ function recordedActions(
   };
 }
 
+test('录制等待按输入起止时间计算，Guided 只提示较长的实际停顿', () => {
+  const { trace, processed } = recordedActions([
+    { action: 'LClick at', type: 'click', prompt: '点击搜索框', timestamp: 1.0 },
+    { action: 'Type: query', type: 'input', prompt: '输入查询词', timestamp: 4.5 },
+    { action: 'LClick at', type: 'click', prompt: '点击搜索按钮', timestamp: 5.0 },
+  ]);
+  Object.assign(trace.trajectory[1].caption.operation, { locatePrompt: '搜索框', value: 'query' });
+  const sources = [processed[0], { ...processed[1], start_timestamp: 1.5, end_timestamp: 4.5 }, processed[2]];
+  const { tasks } = buildRecordedSteps(trace, sources);
+  assert.deepEqual((tasks[1].flow as unknown[])[0], { sleep: 500 });
+  assert.deepEqual((tasks[2].flow as unknown[])[0], { sleep: 500 });
+  assert.doesNotMatch(buildRecordedTaskAiActPrompt({ tasks }).prompt, /录制时距上一步/);
+
+  sources[2].timestamp = 7.5;
+  const longerPause = buildRecordedSteps(trace, sources).tasks;
+  assert.match(buildRecordedTaskAiActPrompt({ tasks: longerPause }).prompt, /step-003[^\n]*距上一步约 3 秒/);
+});
+
 test('连续滚动与点击合并为目标驱动 aiAct，Replay 和 Guided 使用生成的描述', async () => {
   const { trace, processed } = recordedActions([
     { action: 'ScrollDown at', type: 'aiAct', prompt: '在列表顶部向下滚动' },

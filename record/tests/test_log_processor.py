@@ -33,6 +33,8 @@ class LogProcessorKeyboardMergeTest(unittest.TestCase):
         actions = [key_press(1.0, "a"), key_press(9.0, "b"), key_press(9.5, "c")]
         merged = LogProcessor().merge_keyboard_events(actions)
         self.assertEqual(["Type: abc"], [item["action"] for item in merged])
+        self.assertEqual(1.0, merged[0]["start_timestamp"])
+        self.assertEqual(9.5, merged[0]["end_timestamp"])
 
     def test_repeated_backspaces_keep_input_in_one_session(self):
         actions = [
@@ -66,11 +68,46 @@ class LogProcessorKeyboardMergeTest(unittest.TestCase):
                 self.assertEqual(expected, [item["action"] for item in merged])
                 if len(merged) == 2:
                     self.assertEqual(3.25, merged[0]["timestamp"])
+                    self.assertEqual(3.25, merged[0]["end_timestamp"])
+                    self.assertEqual(1.0, merged[0]["start_timestamp"])
+                    self.assertEqual(next_time, merged[1]["start_timestamp"])
 
     def test_backspace_can_clear_the_buffer_without_an_empty_type(self):
         actions = [key_press(1.0, "a"), *backspace(2.0, 2.0625), key_press(20.0, "b")]
         merged = LogProcessor().merge_keyboard_events(actions)
         self.assertEqual(["Type: b"], [item["action"] for item in merged])
+        self.assertEqual(20.0, merged[0]["start_timestamp"])
+
+    def test_typing_resumed_after_erasing_all_text_keeps_the_session_start(self):
+        actions = [key_press(1.0, "a"), *backspace(2.0, 2.0625), key_press(3.0, "b")]
+        merged = LogProcessor().merge_keyboard_events(actions)
+        self.assertEqual(["Type: b"], [item["action"] for item in merged])
+        self.assertEqual((1.0, 3.0), (merged[0]["start_timestamp"], merged[0]["end_timestamp"]))
+
+    def test_typing_keeps_click_target_and_interval_before_next_action(self):
+        coords = [{"x": 10, "y": 20}]
+        actions = [
+            {**key_press(1.0, ""), "action": "LClick at", "coords": coords},
+            key_press(1.5, "a"), key_press(3.0, "b"), *backspace(4.4, 4.5),
+            {**key_press(5.0, ""), "action": "LClick at", "coords": [{"x": 50, "y": 60}]},
+        ]
+        _, typing, _ = LogProcessor().merge_keyboard_events(actions)
+        self.assertEqual((1.5, 4.5, 4.5), (
+            typing["start_timestamp"], typing["end_timestamp"], typing["timestamp"],
+        ))
+        self.assertEqual(coords, typing["coords"])
+
+    def test_adjacent_typing_uses_the_gap_between_input_intervals(self):
+        coords = [{"x": 10, "y": 20}]
+        actions = [
+            {"action": "Type: a", "timestamp": 2.0, "start_timestamp": 1.0, "end_timestamp": 2.0},
+            {"action": "Type: b", "timestamp": 14.0, "start_timestamp": 10.0, "end_timestamp": 14.0},
+        ]
+        merged = LogProcessor().merge_adjacent_typing([
+            {**action, "coords": coords, "current_software": "Editor"} for action in actions
+        ])
+        self.assertEqual(["Type: ab"], [action["action"] for action in merged])
+        self.assertEqual((1.0, 14.0), (merged[0]["start_timestamp"], merged[0]["end_timestamp"]))
 
     def test_enter_ends_typing_even_within_ten_seconds(self):
         actions = [key_press(1.0, "a"), key_press(2.0, "ENTER"), key_press(3.0, "b")]
@@ -106,7 +143,8 @@ class LogProcessorKeyboardMergeTest(unittest.TestCase):
         merged = LogProcessor().merge_keyboard_events(actions)
 
         self.assertEqual(
-            [{"timestamp": 60.212, "action": "Type: 47405", "coords": None, "current_software": "PcAccess.exe"}],
+            [{"timestamp": 60.212, "start_timestamp": 58.678, "end_timestamp": 60.212,
+              "action": "Type: 47405", "coords": None, "current_software": "PcAccess.exe"}],
             merged,
         )
 
@@ -122,7 +160,8 @@ class LogProcessorKeyboardMergeTest(unittest.TestCase):
         merged = LogProcessor().merge_keyboard_events(actions)
 
         self.assertEqual(
-            [{"timestamp": 1.4, "action": "Type: 47.05", "coords": None, "current_software": "PcAccess.exe"}],
+            [{"timestamp": 1.4, "start_timestamp": 1.0, "end_timestamp": 1.4,
+              "action": "Type: 47.05", "coords": None, "current_software": "PcAccess.exe"}],
             merged,
         )
 
@@ -136,7 +175,8 @@ class LogProcessorKeyboardMergeTest(unittest.TestCase):
         merged = LogProcessor().merge_keyboard_events(actions)
 
         self.assertEqual(
-            [{"timestamp": 1.2, "action": "Type: :\\_", "coords": None, "current_software": "PcAccess.exe"}],
+            [{"timestamp": 1.2, "start_timestamp": 1.0, "end_timestamp": 1.2,
+              "action": "Type: :\\_", "coords": None, "current_software": "PcAccess.exe"}],
             merged,
         )
 
