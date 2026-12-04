@@ -1,11 +1,14 @@
 {
-  "$comment": "约束录制动作时间和滚动结束时间，其他录制证据允许扩展字段。",
+  "$comment": "约束录制动作时间、输入时间区间与取帧时间。其他录制证据允许扩展字段。",
   "type": "array",
   "items": {
     "type": "object",
     "required": ["timestamp"],
     "properties": {
       "timestamp": { "type": "number" },
+      "start_timestamp": { "type": "number" },
+      "end_timestamp": { "type": "number" },
+      "screenshot_timestamp": { "type": "number" },
       "scroll_end_timestamp": { "type": "number" },
       "screenshot_reference": { "type": "string", "minLength": 1 }
     },

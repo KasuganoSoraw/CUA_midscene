@@ -3,8 +3,24 @@ import re
 import os
 import argparse
 import glob
+from dataclasses import dataclass, field
 
 DEFAULT_TYPING_DELAY_SECONDS = 10.0
+
+
+@dataclass
+class _TypingBuffer:
+    characters: list[str] = field(default_factory=list)
+    start_timestamp: float | None = None
+    end_timestamp: float = 0.0
+
+    def append(self, character: str, timestamp: float, time_threshold: float) -> None:
+        if self.start_timestamp is None or (
+            not self.characters and timestamp - self.end_timestamp > time_threshold
+        ):
+            self.start_timestamp = timestamp
+        self.characters.append(character)
+        self.end_timestamp = timestamp
 
 
 class LogProcessor:
@@ -120,8 +136,7 @@ class LogProcessor:
     def merge_keyboard_events(self, actions, time_threshold=DEFAULT_TYPING_DELAY_SECONDS):
         """Merge consecutive keyboard events into typing actions with backspace handling"""
         merged_actions = []
-        buffer = []
-        last_timestamp = None
+        buffer = _TypingBuffer()
         current_window = None
         last_click_coords = None
         
@@ -140,49 +155,43 @@ class LogProcessor:
             if window:
                 current_window = window
             
-            # Track click coordinates for typing position
-            if "Click" in message and action["coords"]:
-                last_click_coords = action["coords"]
-            
             # Handle backspace events (including with modifiers)
             if ("BACKSPACE" in message and 
                 ("Key Press:" in message or "Hotkey:" in message)):
-                i, buffer, last_timestamp = self._consume_backspace(actions, i, buffer)
+                i, buffer.characters, buffer.end_timestamp = self._consume_backspace(actions, i, buffer.characters)
                 continue
             
             # Handle regular key press events
             elif "Key Press:" in message:
                 key = message.replace("Key Press:", "").strip()
-                buffer, last_timestamp, current_window, last_click_coords = self._process_key_press(
-                    key, action, merged_actions, buffer, last_timestamp,
-                    current_window, last_click_coords, time_threshold,
+                last_click_coords = self._process_key_press(
+                    key, action, merged_actions, buffer, current_window, last_click_coords, time_threshold,
                 )
             
             else:
-                buffer, last_timestamp = self._process_non_key_event(
-                    action, merged_actions, buffer, last_timestamp, last_click_coords, current_window,
+                self._process_non_key_event(
+                    action, merged_actions, buffer, last_click_coords, current_window, time_threshold,
                 )
+
+            if "Click" in message and action["coords"]:
+                last_click_coords = action["coords"]
             
             i += 1
         
         # Handle remaining buffer
-        if buffer:
-            self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
+        self._flush_typing(merged_actions, buffer, last_click_coords, current_window)
         
         return merged_actions
 
     def _process_non_key_event(
-        self, action, merged_actions, buffer, last_timestamp, last_click_coords, current_window,
+        self, action, merged_actions, buffer, last_click_coords, current_window, time_threshold,
     ):
         message = action["action"]
         if ("Hotkey: SHIFT+" in message and "BACKSPACE" not in message
                 and len(message.replace("Hotkey: SHIFT+", "").strip()) == 1):
-            buffer.append(message.replace("Hotkey: SHIFT+", "").strip())
-            last_timestamp = action["timestamp"]
+            buffer.append(message.replace("Hotkey: SHIFT+", "").strip(), action["timestamp"], time_threshold)
         elif message.startswith("Hotkey: CTRL+"):
-            if buffer:
-                self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
-                buffer = []
+            self._flush_typing(merged_actions, buffer, last_click_coords, current_window)
             merged_actions.append({
                 "timestamp": action["timestamp"], "action": message,
                 "coords": last_click_coords, "current_software": current_window,
@@ -193,56 +202,39 @@ class LogProcessor:
               or ("Hotkey:" in message and "BACKSPACE" not in message)):
             pass
         else:
-            if buffer:
-                self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
-                buffer = []
+            self._flush_typing(merged_actions, buffer, last_click_coords, current_window)
             merged_actions.append(action)
-        return buffer, last_timestamp
 
-    def _flush_typing(self, merged_actions, buffer, last_timestamp, last_click_coords, current_window):
-        merged_actions.append({
-            "timestamp": last_timestamp, "action": f"Type: {''.join(buffer)}",
-            "coords": last_click_coords, "current_software": current_window,
-        })
+    def _flush_typing(self, merged_actions, buffer, last_click_coords, current_window):
+        if buffer.characters:
+            merged_actions.append({
+                "timestamp": buffer.end_timestamp,
+                "start_timestamp": buffer.start_timestamp,
+                "end_timestamp": buffer.end_timestamp,
+                "action": f"Type: {''.join(buffer.characters)}",
+                "coords": last_click_coords, "current_software": current_window,
+            })
+        buffer.characters.clear()
+        buffer.start_timestamp = None
 
     def _process_key_press(
-        self, key, action, merged_actions, buffer, last_timestamp,
-        current_window, last_click_coords, time_threshold,
+        self, key, action, merged_actions, buffer, current_window, last_click_coords, time_threshold,
     ):
         timestamp = action["timestamp"]
         normalized_key = self.normalize_typing_key(key)
-        if key == 'ENTER':
-            if buffer:
-                self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
-                buffer = []
+        if key in ('ENTER', 'DELETE', 'BACKSPACE'):
+            self._flush_typing(merged_actions, buffer, last_click_coords, current_window)
             merged_actions.append({
-                "timestamp": timestamp, "action": "Press ENTER",
+                "timestamp": timestamp, "action": f"Press {key}",
                 "coords": last_click_coords, "current_software": current_window,
             })
-        elif key == 'SPACE':
-            if last_timestamp and (timestamp - last_timestamp) > time_threshold and buffer:
-                self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
-                buffer = []
-            buffer.append(" ")
-            last_timestamp = timestamp
-            current_window = current_window or action.get("current_software")
-            if action.get("coords") is not None:
-                last_click_coords = action.get("coords")
-        elif key == 'DELETE' or key == 'BACKSPACE':
-            if buffer:
-                self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
-                buffer = []
-            merged_actions.append({
-                "timestamp": timestamp, "action": "Press " + key,
-                "coords": last_click_coords, "current_software": current_window,
-            })
-        elif len(normalized_key) == 1:
-            if last_timestamp and (timestamp - last_timestamp) > time_threshold and buffer:
-                self._flush_typing(merged_actions, buffer, last_timestamp, last_click_coords, current_window)
-                buffer = []
-            buffer.append(normalized_key)
-            last_timestamp = timestamp
-        return buffer, last_timestamp, current_window, last_click_coords
+        elif key == 'SPACE' or len(normalized_key) == 1:
+            if buffer.characters and timestamp - buffer.end_timestamp > time_threshold:
+                self._flush_typing(merged_actions, buffer, last_click_coords, current_window)
+            buffer.append(" " if key == 'SPACE' else normalized_key, timestamp, time_threshold)
+            if key == 'SPACE' and action.get("coords") is not None:
+                last_click_coords = action["coords"]
+        return last_click_coords
 
     def _consume_backspace(self, actions, index, buffer):
         backspace_start = actions[index]["timestamp"]
@@ -346,7 +338,10 @@ class LogProcessor:
             if message == "Hotkey: CTRL+V" and not action.get("clipboard_text"):
                 raise ValueError("录制的 Ctrl+V 缺少可用的剪贴板文本，无法生成输入步骤")
             if message == "Hotkey: CTRL+V" and isinstance(action.get("clipboard_text"), str):
-                merged.append({**action, "action": "Paste text"})
+                timestamp = action["timestamp"]
+                merged.append({
+                    **action, "action": "Paste text", "start_timestamp": timestamp, "end_timestamp": timestamp,
+                })
                 continue
             merged.append(action)
         return merged
@@ -434,7 +429,9 @@ class LogProcessor:
                         break
                     
                     # Check time gap
-                    time_gap = next_action["timestamp"] - typing_sequence[-1]["timestamp"]
+                    previous = typing_sequence[-1]
+                    time_gap = (next_action.get("start_timestamp", next_action["timestamp"])
+                                - previous.get("end_timestamp", previous["timestamp"]))
                     if time_gap > time_threshold:
                         break
                     
@@ -449,20 +446,16 @@ class LogProcessor:
                 
                 # Merge the typing sequence if more than one action
                 if len(typing_sequence) > 1:
-                    # Combine all text
-                    combined_text = ""
-                    for typing_action in typing_sequence:
-                        text = typing_action["action"].replace("Type: ", "")
-                        combined_text += text
-                    
-                    # Create merged action using the last timestamp and first coordinates
-                    merged_action = {
-                        "timestamp": typing_sequence[-1]["timestamp"],
+                    combined_text = "".join(action["action"].replace("Type: ", "") for action in typing_sequence)
+                    first, last = typing_sequence[0], typing_sequence[-1]
+                    merged_actions.append({
+                        "timestamp": last["timestamp"],
+                        "start_timestamp": first.get("start_timestamp", first["timestamp"]),
+                        "end_timestamp": last.get("end_timestamp", last["timestamp"]),
                         "action": f"Type: {combined_text}",
-                        "coords": typing_sequence[0]["coords"],
-                        "current_software": typing_sequence[0]["current_software"]
-                    }
-                    merged_actions.append(merged_action)
+                        "coords": first["coords"],
+                        "current_software": first["current_software"],
+                    })
                     i = j
                 else:
                     # Single typing action, keep as is

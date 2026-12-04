@@ -290,7 +290,7 @@ export function buildRecordedSteps(trace: ShowuiTrace, processedSteps: Processed
   const tasks: JsonObject[] = [];
   const inputs: Record<string, TaskInputDefinition> = {};
   const stepBindings: Record<string, number | number[]> = {};
-  let previousTimestamp: number | undefined;
+  let previousEndTimestamp: number | undefined;
   let previousStep = 0;
 
   for (const traceStep of trace.trajectory) {
@@ -301,12 +301,13 @@ export function buildRecordedSteps(trace: ShowuiTrace, processedSteps: Processed
     const step = tasks.length + 1;
     const stepId = recordedStepId(step);
     const flow: JsonObject[] = [];
-    if (previousTimestamp !== undefined) {
-      const gap = Math.max(0, Math.floor((processedSteps[index].timestamp - previousTimestamp) * 1000 + 0.5));
+    const source = processedSteps[index];
+    if (previousEndTimestamp !== undefined) {
+      const start = source.start_timestamp ?? source.timestamp;
+      const gap = Math.max(0, Math.floor((start - previousEndTimestamp) * 1000 + 0.5));
       const wait = clampRecordedWaitMs(gap);
       if (wait) flow.push({ sleep: wait });
     }
-    const source = processedSteps[index];
     if (isScroll(source)) {
       const merged = scrollStep(trace, processedSteps, index, step, language);
       tasks.push({ ...merged.task, flow: [...flow, ...(merged.task.flow as JsonObject[])] });
@@ -326,7 +327,8 @@ export function buildRecordedSteps(trace: ShowuiTrace, processedSteps: Processed
       stepBindings[stepId] = traceStep.step_idx;
       index += 1;
     }
-    previousTimestamp = processedSteps[index - 1].timestamp;
+    const lastSource = processedSteps[index - 1];
+    previousEndTimestamp = lastSource.end_timestamp ?? lastSource.timestamp;
   }
   return { tasks, inputs, stepBindings };
 }

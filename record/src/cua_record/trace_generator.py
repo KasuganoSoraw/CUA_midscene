@@ -483,8 +483,6 @@ Overall Task: {overall_task}
         invalid_indexes = [index for index, item in enumerate(items) if not isinstance(item, dict)]
         if invalid_indexes:
             raise ValueError(f"录制 JSON 包含非对象步骤：{invalid_indexes}")
-        by_ts = {float(it["timestamp"]): it for it in items if "timestamp" in it}
-
         actions = [it for it in items if (it.get("action") or "").strip().upper() != "CONFIG"
                    and not (it.get("action") or "").strip().startswith("Active Window")]
         total = len(actions) + int(generate_skill_metadata)
@@ -495,7 +493,7 @@ Overall Task: {overall_task}
         for it in actions:
             act_str = (it.get("action") or "").strip()
             ts = float(it.get("timestamp") or 0.0)
-            cap = self._trace_step(it, by_ts.get(ts, it), screenshots_dir, overall_task, traj, step_idx, ts, act_str)
+            cap = self._trace_step(it, screenshots_dir, overall_task, traj, step_idx, ts, act_str)
             traj.append({"step_idx": step_idx, "caption": cap})
             self._report_progress(step_idx, total)
             step_idx += 1
@@ -554,8 +552,8 @@ Overall Task: {overall_task}
             raise ValueError("Skill name 必须是小写英文、数字和连字符组成的语义标识")
         return {key: value[key].strip() for key in ("name", "description", "goal")}
 
-    def _trace_step(self, item, raw, screenshots_dir, overall_task, traj, step_idx, ts, act_str):
-        crop_b64, full_b64 = self._step_images(raw, screenshots_dir, ts, act_str)
+    def _trace_step(self, item, screenshots_dir, overall_task, traj, step_idx, ts, act_str):
+        crop_b64, full_b64 = self._step_images(item, screenshots_dir, ts, act_str)
         act = item.get("action") or ""
         expected_operation_type = self._recorded_operation_type(act)
         if act.startswith("DragStart") and not (
