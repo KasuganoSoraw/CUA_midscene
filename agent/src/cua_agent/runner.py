@@ -6,6 +6,7 @@ import asyncio
 import inspect
 import json
 import logging
+import os
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping
 from pathlib import PurePosixPath, PureWindowsPath
 from typing import Literal, TypeAlias, cast
@@ -56,6 +57,86 @@ FINAL_RESPONSE_PROTOCOL = """
 `reply` 使用调用方任务所使用的语言；调用方明确指定其他语言时遵循其要求。
 """.strip()
 
+RESPONSE_LANGUAGE_ENV = "CUA_AGENT_LANGUAGE"
+
+RESPONSE_LANGUAGE_POLICIES: dict[str, str] = {
+    "zh-CN": """
+## 回复语言规则
+
+要求的回复语言是中文。
+
+所有面向调用方的自然语言回复必须使用中文，包括执行前说明、执行过程中的
+进度说明、需要调用方补充信息时的追问、错误解释和最终执行结果。
+
+仅当调用方在任务中明确要求使用其他语言回复时，才改用该语言。
+
+不得翻译 Tool 参数、执行参数、机器可读数据，以及必须输入到目标应用
+中的文本（如任务要求输入「Hello」时必须原样输入，不得译为 你好）。
+""".strip(),
+    "en-US": """
+## Response Language Policy
+
+The required response language is English.
+
+All user-facing natural-language communications MUST use English,
+including execution status messages, progress updates, clarification
+requests, error explanations, and final responses.
+
+Only change the response language when the caller explicitly requests
+another language in the task.
+
+Do not translate tool arguments, execution parameters, machine-readable
+data, or text that must be entered into the target application (if the
+task requires typing 「你好」, type 「你好」 as-is, never translate it
+to Hello).
+""".strip(),
+}
+
+DEFAULT_RESPONSE_LANGUAGE = "zh-CN"
+
+
+def _response_language() -> str:
+    """当前 Invocation 的回复语言（zh-CN / en-US），默认 zh-CN。
+
+    与 ``response_language_policy`` 同读 CUA_AGENT_LANGUAGE；未设置时
+    默认中文（固定事件文案原行为）。
+    """
+    language = os.environ.get(RESPONSE_LANGUAGE_ENV, "").strip().lower()
+    return "en-US" if language.startswith("en") else "zh-CN"
+
+
+def _event_text(zh: str, en: str) -> str:
+    """固定事件文案按当前回复语言选择中英文。"""
+    return zh if _response_language() == "zh-CN" else en
+
+
+def response_language_policy() -> str | None:
+    """读取 CUA_AGENT_LANGUAGE 并返回对应的回复语言规则文本。
+
+    每次 Invocation 初始化时调用（不在 import 阶段缓存）：宿主执行链路
+    每次唤起 CUA 都重建 env，中途切换 UI 语言后下一次 invocation 即生效。
+    未设置或值不认识时返回 ``None``（不注入语言规则，行为与之前一致）。
+    """
+    language = os.environ.get(RESPONSE_LANGUAGE_ENV, "").strip().lower()
+    if language.startswith("zh"):
+        policy = RESPONSE_LANGUAGE_POLICIES["zh-CN"]
+    elif language.startswith("en"):
+        policy = RESPONSE_LANGUAGE_POLICIES["en-US"]
+    else:
+        # 语言注入链排查关键信号：env 未到达进程内 runner 时落此处，
+        # 语言规则不注入，回复语言回落 instructions.md 主体语言。
+        logger.warning(
+            "CUA response language policy NOT injected: %s unset or invalid "
+            "(value=%r); replies will follow the instructions language",
+            RESPONSE_LANGUAGE_ENV, language,
+        )
+        return None
+    logger.info(
+        "CUA response language policy injected: %s=%s",
+        RESPONSE_LANGUAGE_ENV, language,
+    )
+    return policy
+
 FINALIZATION_PROTOCOL = """
 ## 成功终态回复
 
@@ -100,13 +181,17 @@ FINALIZATION_PROTOCOL = """
 
 
 def _initial_messages(
-    task: str, instructions: str = CUA_AGENT_DEFINITION.instructions,
+    task: str,
+    instructions: str = CUA_AGENT_DEFINITION.instructions,
+    language_policy: str | None = None,
 ) -> list[ModelMessage]:
+    # 语言规则合并进首条 System Prompt（不追加新的 system message，
+    # 保持既有"messages 只能在开头包含一个 system message"的不变式）。
+    content = f"{instructions}\n\n{FINAL_RESPONSE_PROTOCOL}"
+    if language_policy:
+        content = f"{content}\n\n{language_policy}"
     return [
-        ModelMessage(
-            role="system",
-            content=f"{instructions}\n\n{FINAL_RESPONSE_PROTOCOL}",
-        ),
+        ModelMessage(role="system", content=content),
         ModelMessage(role="user", content=task),
     ]
 
@@ -156,7 +241,10 @@ class CuaAgent:
         cancelled: CancellationCheck | None = None,
     ) -> InvocationResult:
         invocation_id = request.invocation_id or self._create_invocation_id()
-        await _emit(event_sink, AgentEvent(invocation_id, "agent.started", "CUA Agent 已启动"))
+        await _emit(event_sink, AgentEvent(
+            invocation_id, "agent.started",
+            _event_text("CUA Agent 已启动", "CUA Agent started"),
+        ))
         try:
             _check_cancelled(cancelled)
             async with self._runtime_client_factory() as runtime_client:
@@ -227,7 +315,7 @@ class CuaAgent:
         event_sink: EventSink | None,
         cancelled: CancellationCheck | None,
     ) -> InvocationResult:
-        messages = _initial_messages(task, instructions)
+        messages = _initial_messages(task, instructions, response_language_policy())
         traces: list[ToolTrace] = []
 
         for turn in range(1, self._max_turns + 1):
@@ -265,7 +353,10 @@ class CuaAgent:
     async def _max_turns_result(
         self, invocation_id: str, traces: list[ToolTrace], event_sink: EventSink | None,
     ) -> InvocationResult:
-        message = f"Agent 在 {self._max_turns} 轮内未生成最终结果"
+        message = _event_text(
+            f"Agent 在 {self._max_turns} 轮内未生成最终结果",
+            f"Agent did not produce a final result within {self._max_turns} turns",
+        )
         await _emit(event_sink, AgentEvent(invocation_id, "failed", message))
         return InvocationResult(
             invocation_id=invocation_id, status=InvocationStatus.FAILED,
@@ -316,7 +407,10 @@ class CuaAgent:
                 AgentEvent(
                     invocation_id,
                     "execution.started",
-                    "Computer-Use 执行已开始",
+                    _event_text(
+                        "Computer-Use 执行已开始",
+                        "Computer-Use execution started",
+                    ),
                     {"callId": call.call_id, "turn": turn},
                 ),
             )
@@ -358,20 +452,43 @@ class CuaAgent:
 
         return None
 
+    @staticmethod
+    def _cua_execute_failure_reply(output: dict | None) -> str:
+        """cua_execute 失败时面向调用方的 reply（按当前语言切换）。"""
+        reply = _event_text(
+            "本次电脑操作未能正常完成。",
+            "This computer operation did not complete normally.",
+        )
+        if output is not None:
+            reply += _event_text(
+                f"\n执行报告：{output['reportPath']}",
+                f"\nExecution report: {output['reportPath']}",
+            )
+        else:
+            reply += _event_text(
+                "\n本次没有可用的执行报告。",
+                "\nNo execution report is available for this run.",
+            )
+        reply += _event_text(
+            "\n未自动重试或切换执行模式，详细错误已保留在诊断信息中。",
+            "\nNo automatic retry or mode switch was performed; the "
+            "detailed error is preserved in the diagnostic information.",
+        )
+        return reply
+
     async def _failed_tool_call(
         self, invocation_id: str, turn: int, call: ModelToolCall, traces: list[ToolTrace],
         event_sink: EventSink | None, error: Exception,
     ) -> InvocationResult:
         message = str(error) or error.__class__.__name__
         output = _failed_execution_output(call, error)
-        reply = f"{call.name} 执行失败：{message}"
         if call.name == "cua_execute":
-            reply = "本次电脑操作未能正常完成。"
-            if output is not None:
-                reply += f"\n执行报告：{output['reportPath']}"
-            else:
-                reply += "\n本次没有可用的执行报告。"
-            reply += "\n未自动重试或切换执行模式，详细错误已保留在诊断信息中。"
+            reply = self._cua_execute_failure_reply(output)
+        else:
+            reply = _event_text(
+                f"{call.name} 执行失败：{message}",
+                f"{call.name} failed: {message}",
+            )
         traces.append(
             ToolTrace(
                 call_id=call.call_id,
@@ -387,7 +504,7 @@ class CuaAgent:
             AgentEvent(
                 invocation_id,
                 "tool.completed",
-                f"{call.name} 执行失败",
+                _event_text(f"{call.name} 执行失败", f"{call.name} failed"),
                 {
                     "callId": call.call_id,
                     "tool": call.name,
@@ -427,7 +544,7 @@ class CuaAgent:
             AgentEvent(
                 invocation_id,
                 "tool.completed",
-                f"{call.name} 执行完成",
+                _event_text(f"{call.name} 执行完成", f"{call.name} completed"),
                 {
                     "callId": call.call_id,
                     "tool": call.name,
@@ -449,7 +566,9 @@ class CuaAgent:
         cancelled: CancellationCheck | None,
     ) -> InvocationResult:
         _check_cancelled(cancelled)
-        finalization_messages = _build_finalization_messages(messages)
+        finalization_messages = _build_finalization_messages(
+            messages, language_policy=response_language_policy(),
+        )
         response = _normalize_final_response(
             await _await_model_response(
                 self._model_client.complete(finalization_messages, ()),
@@ -488,26 +607,41 @@ def _is_terminal_tool_success(
 def _build_finalization_messages(
     messages: list[ModelMessage],
     instructions: str | None = None,
+    *,
+    language_policy: str | None = None,
 ) -> tuple[ModelMessage, ...]:
     if not messages or messages[0].role != "system" or messages[0].content is None:
         raise ValueError("Agent messages 必须以包含内容的 system message 开头")
     if any(message.role == "system" for message in messages[1:]):
         raise ValueError("Agent messages 只能在开头包含一个 system message")
-    active_instructions = instructions or messages[0].content.removesuffix(
+    # 语言策略追加在 FINAL_RESPONSE_PROTOCOL 之后：先剥语言策略再剥协议，
+    # 避免 removesuffix 因尾部多了语言规则而失配（残留会让 instructions
+    # 里重复语言规则）。剥离的语言规则随后按参数重新拼回，保证 finalize
+    # 阶段的最终回复同样受语言约束。
+    system_content = messages[0].content
+    policy = language_policy or ""
+    if policy and system_content.endswith(f"\n\n{policy}"):
+        system_content = system_content.removesuffix(f"\n\n{policy}")
+    active_instructions = instructions or system_content.removesuffix(
         f"\n\n{FINAL_RESPONSE_PROTOCOL}",
     )
+    final_instructions = f"{active_instructions}\n\n{FINALIZATION_PROTOCOL}"
+    if policy:
+        final_instructions = f"{final_instructions}\n\n{policy}"
     return (
-        ModelMessage(
-            role="system",
-            content=f"{active_instructions}\n\n{FINALIZATION_PROTOCOL}",
-        ),
+        ModelMessage(role="system", content=final_instructions),
         *messages[1:],
     )
 
 
 async def _emit_turn(event_sink: EventSink | None, invocation_id: str, turn: int) -> None:
     await _emit(event_sink, AgentEvent(
-        invocation_id, "progress", f"正在进行第 {turn} 轮任务判断", {"turn": turn},
+        invocation_id, "progress",
+        _event_text(
+            f"正在进行第 {turn} 轮任务判断",
+            f"Processing turn {turn}",
+        ),
+        {"turn": turn},
     ))
 
 
@@ -522,7 +656,7 @@ async def _emit_tool_started(
         AgentEvent(
             invocation_id,
             "tool.started",
-            f"正在调用 {call.name}",
+            _event_text(f"正在调用 {call.name}", f"Calling {call.name}"),
             {
                 "callId": call.call_id,
                 "tool": call.name,

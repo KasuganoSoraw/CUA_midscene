@@ -1,7 +1,6 @@
 import type { ExecutorResult } from '../cua/contracts/types.js';
 
 export interface ReplayRecoveryOptions {
-  goal: string;
   taskPrompt: {
     prompt: string;
     images: Array<{ name: string; url: string }>;
@@ -120,7 +119,6 @@ export function recoveryPrompt(
   return {
     ...options.taskPrompt,
     prompt: [
-      `原始目标：${options.goal}`,
       '回放已停止。请先观察当前屏幕，从实际界面状态接续任务，不要从第一步重新执行。',
       `已完成步骤：${completed}`,
       `失败且结果待确认的步骤：${fallback.failedStep}`,

@@ -101,7 +101,7 @@ test('Replay 中途失败后由同一 Agent 接续并保留单份结果', async 
   try {
     const result = await executeMidsceneYaml({
       ...paths, dryRun: false,
-      replayFallback: { goal: '完成列表操作', taskPrompt },
+      replayFallback: { taskPrompt },
       onProgress: event => { events.push(event); },
       agentFactory: async () => {
         created += 1;
@@ -145,7 +145,7 @@ test('Replay 首步失败由 Adaptive 从当前画面接续', async () => {
   let calls = 0;
   try {
     const result = await executeMidsceneYaml({
-      ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+      ...paths, dryRun: false, replayFallback: { taskPrompt },
       agentFactory: async () => ({
         getActionSpace: async () => [],
         aiAct: async () => {
@@ -171,7 +171,7 @@ test('Replay 成功时不触发 Adaptive', async () => {
   let calls = 0;
   try {
     const result = await executeMidsceneYaml({
-      ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+      ...paths, dryRun: false, replayFallback: { taskPrompt },
       agentFactory: async () => ({
         getActionSpace: async () => [],
         aiAct: async () => { calls += 1; return '已完成'; },
@@ -194,7 +194,7 @@ test('回退完成后保留同一 Agent 的报告与最终截图', async () => {
   let calls = 0;
   try {
     const result = await executeMidsceneYaml({
-      ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+      ...paths, dryRun: false, replayFallback: { taskPrompt },
       agentFactory: async () => ({
         reportFile,
         getActionSpace: async () => [],
@@ -233,7 +233,7 @@ test('Adaptive 失败不会再次回退且保留失败结果', async () => {
   let destroyed = 0;
   try {
     await assert.rejects(executeMidsceneYaml({
-      ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+      ...paths, dryRun: false, replayFallback: { taskPrompt },
       agentFactory: async () => ({
         getActionSpace: async () => [],
         aiAct: async () => { calls += 1; throw new Error(`阶段 ${calls} 失败`); },
@@ -257,7 +257,7 @@ test('Replay 取消时不启动 Adaptive', async () => {
   let calls = 0;
   try {
     await assert.rejects(executeMidsceneYaml({
-      ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+      ...paths, dryRun: false, replayFallback: { taskPrompt },
       abortSignal: controller.signal,
       agentFactory: async () => ({
         getActionSpace: async () => [],
@@ -292,7 +292,7 @@ tasks:
   const controller = new AbortController();
   const actions: string[] = [];
   await assert.rejects(executeMidsceneYaml({
-    ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+    ...paths, dryRun: false, replayFallback: { taskPrompt },
     abortSignal: controller.signal,
     agentFactory: async (_options, keyboardOptions) => {
       const keyboardTypeText = createKeyboardTypeTextAction(keyboardOptions);
@@ -322,7 +322,7 @@ test('Adaptive 接收取消信号并停止本次回退', async () => {
   let calls = 0;
   try {
     await assert.rejects(executeMidsceneYaml({
-      ...paths, dryRun: false, replayFallback: { goal: '完成任务', taskPrompt },
+      ...paths, dryRun: false, replayFallback: { taskPrompt },
       abortSignal: controller.signal,
       agentFactory: async () => ({
         getActionSpace: async () => [],
@@ -355,7 +355,7 @@ test('失败步骤保持不确定且恢复提示不要求重复已完成操作',
   assert.deepEqual(failure.fallback.uncertainSteps, ['step-002']);
   const images = [{ name: 'target', url: 'C:/reference.png' }];
   const prompt = recoveryPrompt(
-    { goal: '完成任务', taskPrompt: { ...taskPrompt, images } },
+    { taskPrompt: { ...taskPrompt, images } },
     failure.fallback, failure.reason, {},
   );
   assert.match(prompt.prompt, /已完成的步骤不可重复/);
@@ -366,7 +366,7 @@ test('失败步骤保持不确定且恢复提示不要求重复已完成操作',
 function readingResultsInPrompt(results: Record<string, unknown>): string | undefined {
   const failure = replayFailure([{ name: 'step-001', status: 'error' }]);
   assert.ok(failure);
-  const { prompt } = recoveryPrompt({ goal: '查询', taskPrompt }, failure.fallback, failure.reason, results);
+  const { prompt } = recoveryPrompt({ taskPrompt }, failure.fallback, failure.reason, results);
   const prefix = '已获得的读取结果：';
   return prompt.split('\n').find(line => line.startsWith(prefix))?.slice(prefix.length);
 }

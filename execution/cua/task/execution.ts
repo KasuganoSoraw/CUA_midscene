@@ -271,7 +271,6 @@ export async function runTask(options: ExecutionOptions): Promise<TaskRun> {
   let replayFallback: MidsceneYamlExecutionOptions['replayFallback'];
   try {
     replayFallback = {
-      goal: resolved.manifest.goal,
       taskPrompt: buildRecordedTaskAiActPrompt(resolved.document),
     };
   } catch {
