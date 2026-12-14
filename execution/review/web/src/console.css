@@ -1,7 +1,7 @@
 .recording-console {
   min-height: 100vh;
   display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
   color: #1e1e1e;
   background: #fff;
   font-family: Arial, 'Microsoft YaHei', sans-serif;
@@ -133,7 +133,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 30px 60px 10px;
   overflow: hidden;
 }
 .catalog-heading {
@@ -170,18 +169,16 @@
 }
 .catalog-heading h1 {
   display: flex;
+  flex-shrink: 0;
   gap: 8px;
   align-items: center;
-  font-size: 20px;
+  font-size: 16px;
   line-height: 28px;
   font-weight: 600;
 }
-.catalog-heading h1 img {
-  width: 26px;
-  height: 26px;
-}
 .catalog-tools {
   display: flex;
+  min-width: 0;
   align-items: center;
   gap: 11px;
 }
@@ -400,6 +397,25 @@
   font-size: 14px;
   color: #868686;
 }
+.home-empty-state {
+  display: flex;
+  min-height: 420px;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 8px;
+  text-align: center;
+}
+.home-empty-icon {
+  display: block;
+  width: 150px;
+  height: 150px;
+}
+.home-empty-label {
+  color: #868686;
+  font-size: 14px;
+  line-height: 22px;
+}
 .console-error {
   padding: 12px;
   margin-bottom: 12px;
@@ -412,7 +428,6 @@
 }
 .console-detail-heading {
   flex-shrink: 0;
-  padding: 30px 40px 0;
 }
 .console-detail-heading > div {
   display: flex;
@@ -544,53 +559,11 @@
   outline-offset: 2px;
 }
 @media (max-width: 1500px) {
-  .recording-home {
-    padding-left: 36px;
-    padding-right: 36px;
-  }
   .recording-card-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
-@media (max-width: 1150px) {
-  .recording-card-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-  .catalog-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
-  .catalog-tools {
-    width: 100%;
-  }
-  .card-search {
-    flex: 1;
-  }
-}
-@media (max-width: 760px) {
-  .recording-console {
-    grid-template-columns: 180px minmax(0, 1fr);
-  }
-  .console-brand {
-    font-size: 18px;
-    gap: 4px;
-  }
-  .recording-home {
-    padding: 24px 16px;
-  }
-  .recording-card-grid {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .console-content .shell {
-    padding: 16px;
-  }
-  .console-detail-heading {
-    padding: 24px 16px 0;
-  }
-  .card-actions {
-    opacity: 1;
-  }
-}
+
 @media (prefers-reduced-motion: reduce) {
   .recording-card {
     transition: none;

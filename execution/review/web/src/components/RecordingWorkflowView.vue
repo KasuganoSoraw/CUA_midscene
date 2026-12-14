@@ -3,14 +3,19 @@ import { skillGenerationProgress } from '../recording-progress';
 import folderIcon from '../assets/ucd/record-floder.svg';
 import copyIcon from '../assets/ucd/record-copy.svg';
 import importantIcon from '../assets/ucd/record-important.svg';
+import videoIcon from '../assets/ucd/video.svg';
+import logIcon from '../assets/ucd/event-log.svg';
+import playIcon from '../assets/ucd/record-play.svg';
+import reportIcon from '../assets/ucd/record-report.svg';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import App from '../App.vue';
 import RecordingWorkspace from './RecordingWorkspace.vue';
 import { api, request } from '../api';
 import { useI18n } from '../i18n';
 import type { RecordingCard } from '../../../shared/recording-cards';
+import type { ReviewRecording } from '../../../shared/types';
 import { generatedSkillName, type WorkflowStatus, type WorkflowResult } from '../../../shared/workflow';
 const props = defineProps<{ card: RecordingCard }>();
 const { locale, t } = useI18n();
@@ -20,15 +25,72 @@ const actionBusy = ref(false);
 const selectedStep = ref<1 | 2>();
 const recordingVisited = ref(false);
 const result = ref<WorkflowResult>();
-const resultTab = ref<'overview' | 'steps'>('steps');
+type ResultTab = 'steps' | 'overview' | 'assets';
+const resultTabOrder: ResultTab[] = ['steps', 'overview', 'assets'];
+const resultTab = ref<ResultTab>('steps');
 const stepsVisited = ref(true);
-function selectResultTab(tab: 'overview' | 'steps'): void {
+const showResult = ref(false);
+const recording = ref<ReviewRecording>();
+const preview = ref<'video' | 'log'>();
+const logPreview = ref('');
+const previewDialog = ref<HTMLDialogElement>();
+const assetOpening = ref(false);
+watch(preview, async value => {
+  await nextTick();
+  if (value) previewDialog.value?.showModal(); else previewDialog.value?.close();
+});
+function selectResultTab(tab: ResultTab): void {
   resultTab.value = tab;
   if (tab === 'steps') stepsVisited.value = true;
+  if (tab === 'assets' && !recording.value) void loadRecording();
 }
-function moveResultTab(tab: 'overview' | 'steps'): void {
-  selectResultTab(tab);
-  document.getElementById(`skill-${tab}-tab`)?.focus();
+function moveResultTab(direction: 1 | -1): void {
+  const index = resultTabOrder.indexOf(resultTab.value);
+  const next = resultTabOrder[(index + direction + resultTabOrder.length) % resultTabOrder.length];
+  selectResultTab(next);
+  document.getElementById(`skill-${next}-tab`)?.focus();
+}
+function formatSize(size: number | undefined): string {
+  if (size === undefined) return t('common.notFound');
+  if (size < 1024) return `${size} B`;
+  if (size < 1024 * 1024) return `${(size / 1024).toFixed(1)} KB`;
+  return `${(size / (1024 * 1024)).toFixed(1)} MB`;
+}
+async function loadRecording(): Promise<void> {
+  const id = status.value?.recordingId;
+  if (!id) return;
+  try { recording.value = await api.recording(id); }
+  catch (cause) { showToast(cause instanceof Error ? cause.message : String(cause), true); }
+}
+async function previewAsset(kind: 'video' | 'log'): Promise<void> {
+  if (!recording.value) return;
+  try {
+    if (kind === 'log') {
+      const response = await fetch(`/api/recordings/${encodeURIComponent(recording.value.id)}/assets/log`);
+      const value = await response.json();
+      if (!response.ok) throw new Error(value.error);
+      logPreview.value = value.text + (value.truncated ? '\n' + t('workflow.logTruncated') : '');
+    }
+    preview.value = kind;
+  } catch (cause) {
+    showToast(cause instanceof Error ? cause.message : String(cause), true);
+  }
+}
+async function openRecordingFolder(): Promise<void> {
+  if (!recording.value || assetOpening.value) return;
+  assetOpening.value = true;
+  try { await api.openRecordingFolder(recording.value.id); }
+  catch (cause) { showToast(cause instanceof Error ? cause.message : String(cause), true); }
+  finally { assetOpening.value = false; }
+}
+function showResultPage(): void {
+  if (!showResult.value) void loadRecording();
+  showResult.value = true;
+}
+function reRecord(): void {
+  showResult.value = false;
+  selectedStep.value = 1;
+  recordingVisited.value = true;
 }
 async function savedSteps(): Promise<void> {
   showToast(t('workflow.stepsSaved'));
@@ -56,8 +118,9 @@ const phase = computed(() => status.value?.phase ?? 'idle');
 const activeStep = computed(() => selectedStep.value ?? (phase.value === 'idle' ? 1 : 2));
 function selectStep(step: 1 | 2): void {
   selectedStep.value = step;
-  if (step === 1) recordingVisited.value = true;
-  else void refresh();
+  if (step === 1) { recordingVisited.value = true; showResult.value = false; }
+  else if (phase.value === 'done') showResultPage();
+  else { showResult.value = false; void refresh(); }
 }
 async function generateSkill(): Promise<void> {
   if (running.value || actionBusy.value) { showToast(t('workflow.generationBusy'), true); return; }
@@ -79,6 +142,7 @@ async function refresh(): Promise<void> {
   if (fetching || disposed) return;
   fetching = true;
   try {
+    const previousPhase = status.value?.phase;
     const next = await request<WorkflowStatus>(`${root}/workflow`);
     if (disposed) return;
     if (status.value?.draftRoot !== next.draftRoot) {
@@ -88,9 +152,12 @@ async function refresh(): Promise<void> {
     }
     status.value = next;
     if (next.phase === 'idle') { recordingVisited.value = true; selectedStep.value = 1; }
-    if (next.phase !== 'done') result.value = undefined;
+    if (next.phase !== 'done') { result.value = undefined; showResult.value = false; }
     if (next.phase === 'editing') status.value = await request<WorkflowStatus>(`${root}/publish`, { method: 'POST' });
     if (status.value?.phase === 'done' && !result.value) result.value = await request(`${root}/result`);
+    if (status.value?.phase === 'done' && ['analyzing', 'publishing', 'editing', undefined].includes(previousPhase)) {
+      showResultPage();
+    }
     error.value = '';
   } catch (cause) {
     error.value = String(cause instanceof Error ? cause.message : cause);
@@ -107,6 +174,7 @@ async function action(name: 'analyze' | 'publish' | 'stop'): Promise<void> {
       ...(name === 'analyze' ? { body: JSON.stringify({ language: locale.value }) } : {}),
     });
     selectedStep.value = 2;
+    showResult.value = false;
     result.value = undefined;
     resultTab.value = 'steps';
     stepsVisited.value = true;
@@ -148,22 +216,23 @@ onUnmounted(() => {
 <template>
   <section class="recording-workflow">
     <Teleport to="body"><Transition name="workflow-toast"><div v-if="toast" class="workflow-toast" :class="{ error: toast.error }" role="status" aria-live="polite">{{ toast.message }}</div></Transition></Teleport>
-    <nav class="workflow-stepper" :aria-label="t('workflow.phaseAria')">
+    <Teleport to="body"><dialog ref="previewDialog" class="asset-preview" :aria-label="preview === 'video' ? t('workflow.recordedVideo') : t('workflow.eventLog')" @cancel.prevent="preview = undefined"><button autofocus class="secondary" @click="preview = undefined">{{ t('workflow.closePreview') }}</button><video v-if="preview === 'video' && recording" controls autoplay :src="`/api/recordings/${encodeURIComponent(recording.id)}/assets/video`"></video><pre v-else>{{ logPreview }}</pre></dialog></Teleport>
+    <nav v-if="!showResult" class="workflow-stepper" :aria-label="t('workflow.phaseAria')">
       <button v-for="(label, index) in [t('workflow.step1'), t('workflow.step3')]" :key="label" type="button"
         :class="{ current: activeStep === index + 1, complete: activeStep > index + 1 }"
         :disabled="index === 1 && phase === 'idle'" :aria-current="activeStep === index + 1 ? 'step' : undefined"
         @click="selectStep(index === 0 ? 1 : 2)">
-        <i>{{ activeStep > index + 1 ? '✓' : index + 1 }}</i>{{ label }}
+        <i>{{ index + 1 }}</i>{{ label }}
       </button>
     </nav>
     <div class="workflow-scroll">
       <p v-if="error" class="console-error" role="alert">{{ error }}</p>
       <p v-if="!status" class="catalog-feedback">{{ t('workflow.loading') }}</p>
-      <div v-if="status && recordingVisited" v-show="activeStep === 1" class="branch-fill">
+      <div v-if="status && recordingVisited" v-show="!showResult && activeStep === 1" class="branch-fill">
         <RecordingWorkspace :key="card.id" :card-id="card.id" :recording-id="card.recordingId" :skills-configured="true"
           @analyze="generateSkill" @folder-error="showToast($event, true)" @focus-warning="showToast($event, true)" />
       </div>
-      <div v-if="status" v-show="activeStep === 2" class="branch-fill">
+      <div v-if="status" v-show="!showResult && activeStep === 2" class="branch-fill">
         <template v-if="running || phase === 'failed' || phase === 'stopped' || phase === 'editing'">
           <div class="workflow-content workflow-progress-wrap">
             <section class="workflow-progress-panel">
@@ -189,7 +258,9 @@ onUnmounted(() => {
             <button v-else-if="phase === 'analyzing'" class="secondary" :disabled="actionBusy" @click="action('stop')">{{ t('workflow.stopTask') }}</button>
           </div>
         </template>
-        <template v-else-if="phase === 'done' && result">
+      </div>
+      <div v-if="showResult" class="branch-fill">
+        <template v-if="phase === 'done' && result">
           <div class="workflow-result-copy">
             <span>{{ t('workflow.copyHint') }}</span>
             <div class="workflow-command"><code>{{ invocation }}</code><button class="workflow-copy-icon" :aria-label="t('workflow.copy')" :title="t('workflow.copy')" @click="copy"><img :src="copyIcon" alt="" /></button></div>
@@ -198,9 +269,11 @@ onUnmounted(() => {
             <header class="workflow-result-header">
               <div class="workflow-result-tabs" role="tablist" :aria-label="t('workflow.resultAria')">
                 <button id="skill-steps-tab" role="tab" :aria-selected="resultTab === 'steps'" aria-controls="skill-steps-panel" :tabindex="resultTab === 'steps' ? 0 : -1"
-                  @click="selectResultTab('steps')" @keydown.right.prevent="moveResultTab('overview')">{{ t('workflow.skillDetails') }}</button>
+                  @click="selectResultTab('steps')" @keydown.right.prevent="moveResultTab(1)" @keydown.left.prevent="moveResultTab(-1)">{{ t('workflow.skillDetails') }}</button>
                 <button id="skill-overview-tab" role="tab" :aria-selected="resultTab === 'overview'" aria-controls="skill-overview-panel" :tabindex="resultTab === 'overview' ? 0 : -1"
-                  @click="selectResultTab('overview')" @keydown.left.prevent="moveResultTab('steps')">{{ t('workflow.skillSummary') }}</button>
+                  @click="selectResultTab('overview')" @keydown.right.prevent="moveResultTab(1)" @keydown.left.prevent="moveResultTab(-1)">{{ t('workflow.skillSummary') }}</button>
+                <button id="skill-assets-tab" role="tab" :aria-selected="resultTab === 'assets'" aria-controls="skill-assets-panel" :tabindex="resultTab === 'assets' ? 0 : -1"
+                  @click="selectResultTab('assets')" @keydown.right.prevent="moveResultTab(1)" @keydown.left.prevent="moveResultTab(-1)">{{ t('workflow.skillAssets') }}</button>
               </div>
               <div id="skill-editor-toolbar" v-show="resultTab === 'steps'" class="workflow-editor-toolbar"></div>
             </header>
@@ -225,7 +298,19 @@ onUnmounted(() => {
               <h2 class="workflow-content-label"><img :src="importantIcon" :alt="t('card.required')" />{{ t('workflow.content') }}</h2>
               <article class="workflow-skill-content" v-html="renderedContent"></article>
             </div>
+            <div v-show="resultTab === 'assets'" id="skill-assets-panel" class="workflow-content" role="tabpanel" aria-labelledby="skill-assets-tab">
+              <div v-if="recording" class="workflow-recording-assets">
+                <h2 class="workflow-asset-label">{{ t('workflow.videoFile') }}</h2>
+                <div class="workflow-asset"><img :src="videoIcon" alt="" /><span><strong>{{ recording.video?.name ?? t('workflow.videoMissing') }}</strong><small>{{ formatSize(recording.video?.size) }}　{{ recording.screen?.width }}×{{ recording.screen?.height }}</small></span><span class="asset-open"><button class="workflow-asset-action" :aria-label="t('workflow.play')" :title="t('workflow.play')" @click="previewAsset('video')"><img :src="playIcon" alt="" /></button><button class="workflow-asset-action" :disabled="assetOpening" :aria-busy="assetOpening" :aria-label="t('workflow.openFolder')" :title="assetOpening ? t('workflow.openingFolder') : t('workflow.openFolder')" @click="openRecordingFolder"><img :src="folderIcon" class="workflow-folder-icon" alt="" /></button></span></div>
+                <h2 class="workflow-asset-label">{{ t('workflow.eventLog') }}</h2>
+                <div class="workflow-asset"><img :src="logIcon" alt="" /><span><strong>{{ recording.eventLog?.name ?? t('workflow.logMissing') }}</strong><small>{{ formatSize(recording.eventLog?.size) }}</small></span><span class="asset-open"><button class="workflow-asset-action" :aria-label="t('workflow.viewLog')" :title="t('workflow.viewLog')" @click="previewAsset('log')"><img :src="reportIcon" alt="" /></button><button class="workflow-asset-action" :disabled="assetOpening" :aria-busy="assetOpening" :aria-label="t('workflow.openFolder')" :title="assetOpening ? t('workflow.openingFolder') : t('workflow.openFolder')" @click="openRecordingFolder"><img :src="folderIcon" class="workflow-folder-icon" alt="" /></button></span></div>
+              </div>
+              <p v-else class="catalog-feedback">{{ t('workflow.loadingAssets') }}</p>
+            </div>
           </section>
+          <div class="workflow-footer">
+            <button class="secondary" @click="reRecord">{{ t('workflow.reRecord') }}</button>
+          </div>
         </template>
         <div v-else-if="phase === 'done'" class="catalog-feedback">
           <button v-if="error" class="secondary" @click="refresh">{{ t('workflow.reloadResult') }}</button>

@@ -3,7 +3,6 @@
   min-height: 0;
   display: flex;
   flex-direction: column;
-  padding: 0 40px;
   overflow: hidden;
 }
 .workflow-stepper {
@@ -78,7 +77,8 @@
   align-items: center;
   justify-content: center;
   height: 40px;
-  background: #ebebeb;
+  background: #e9e9e9;
+  color: #626262;
   font-size: 14px;
   clip-path: polygon(0 0, 96% 0, 100% 50%, 96% 100%, 0 100%, 4% 50%);
 }
@@ -87,7 +87,13 @@
 }
 .workflow-stepper .current,
 .workflow-stepper .complete {
-  background: #e6f0fa;
+  background: rgba(54, 107, 252, 0.1);
+}
+.workflow-stepper .current {
+  color: #366bfc;
+}
+.workflow-stepper .complete {
+  color: #1e1e1e;
 }
 .workflow-stepper i {
   display: flex;
@@ -95,17 +101,10 @@
   justify-content: center;
   width: 16px;
   height: 16px;
-  border-radius: 50%;
-  background: #aaa;
-  color: white;
-  font-size: 12px;
+  color: inherit;
+  font-size: 14px;
   font-style: normal;
-}
-.workflow-stepper .current i {
-  background: #0069c0;
-}
-.workflow-stepper .complete i {
-  background: #242424;
+  line-height: 20px;
 }
 .workflow-warning {
   padding: 8px 16px;
@@ -488,12 +487,6 @@
   line-height: 24px;
 }
 @media (max-width: 1000px) {
-  .recording-workflow {
-    padding: 0 20px;
-  }
-  .workflow-screens {
-    grid-template-columns: 1fr;
-  }
   .workflow-editor .review-layout {
     grid-template-columns: 220px minmax(0, 1fr);
   }
@@ -628,7 +621,9 @@
 .workflow-toast-enter-from, .workflow-toast-leave-to { opacity: 0; }
 @media (prefers-reduced-motion: reduce) { .workflow-toast-enter-active, .workflow-toast-leave-active { transition: none; } }
 
-.workflow-stepper button { border: 0; padding: 0; border-radius: 0; color: #1e1e1e; }
+.workflow-stepper button { border: 0; padding: 0; border-radius: 0; color: #626262; }
+.workflow-stepper button.current { color: #366bfc; }
+.workflow-stepper button.complete { color: #1e1e1e; }
 .workflow-stepper button:disabled { opacity: 1; cursor: default; }
 .workflow-skill-panel {
   display: flex;

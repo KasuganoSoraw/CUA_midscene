@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { onMounted, onUnmounted, ref } from 'vue';
 import App from '../App.vue';
 import backIcon from '../assets/ucd/record-back.svg';
 import RecordingWorkflowView from './RecordingWorkflowView.vue';
@@ -10,15 +10,12 @@ import type {
   RecordingCard,
   RecordingCardInput,
   RecordingCardPage,
-  RecentRecordingCard,
 } from '../../../shared/recording-cards';
 import RecordingCatalog from './RecordingCatalog.vue';
 import RecordingCardDialog from './RecordingCardDialog.vue';
 import ConfirmDialog from './ConfirmDialog.vue';
-import WorkbenchIcon from './WorkbenchIcon.vue';
 
 const home = ref(true);
-const devEnabled = ref(false);
 const activeMode = ref('recording');
 const card = ref<RecordingCard>();
 const workspaceKey = ref(0);
@@ -28,7 +25,6 @@ const result = ref<RecordingCardPage>({
   page: 1,
   pageSize: 20,
 });
-const recent = ref<RecentRecordingCard[]>([]);
 const query = ref('');
 const loading = ref(false);
 const error = ref('');
@@ -37,12 +33,9 @@ const saving = ref(false);
 const dialogOpen = ref(false);
 const editing = ref<RecordingCard>();
 const deleting = ref<RecordingCard>();
-const clock = ref(Date.now());
-let timer: ReturnType<typeof setInterval> | undefined;
 let searchTimer: ReturnType<typeof setTimeout> | undefined;
 let sequence = 0;
 let navigation = 0;
-const selectedId = computed(() => card.value?.id);
 
 async function synchronize(): Promise<void> {
   loading.value = true;
@@ -62,7 +55,6 @@ async function load(page = result.value.page): Promise<void> {
     const next = await api.recordingCards(query.value, page);
     if (request !== sequence) return;
     result.value = next;
-    recent.value = (await api.recentRecordingCards()).cards;
   } catch (cause) {
     if (request === sequence) error.value = message(cause);
   } finally {
@@ -97,7 +89,6 @@ async function openCard(target: RecordingCard, push = true): Promise<void> {
     if (push) setUrl('recording', loaded.id);
     workspaceKey.value++;
     home.value = false;
-    recent.value = (await api.recentRecordingCards()).cards;
   } catch (cause) {
     error.value = message(cause);
   }
@@ -174,84 +165,18 @@ async function remove(): Promise<void> {
     saving.value = false;
   }
 }
-function relativeTime(value: string): string {
-  const minutes = Math.max(
-    0,
-    Math.floor((clock.value - Date.parse(value)) / 60000),
-  );
-  if (minutes < 1) return t('card.justNow');
-  if (minutes < 60) return t('card.minutesAgo', { n: minutes });
-  if (minutes < 1440) return t('card.hoursAgo', { n: Math.floor(minutes / 60) });
-  return t('card.daysAgo', { n: Math.floor(minutes / 1440) });
-}
 onMounted(async () => {
   window.addEventListener('popstate', restore);
-  timer = setInterval(() => {
-    clock.value = Date.now();
-  }, 30000);
-  try {
-    devEnabled.value =
-      (await api.reviewIdentity()).devMode &&
-      new URLSearchParams(location.search).get('dev') === '1';
-  } catch (cause) {
-    error.value = message(cause);
-  }
   await restore();
   if (!home.value) await load();
 });
 onUnmounted(() => {
   window.removeEventListener('popstate', restore);
-  if (timer) clearInterval(timer);
   if (searchTimer) clearTimeout(searchTimer);
 });
 </script>
 <template>
   <div class="recording-console">
-    <aside class="console-sidebar">
-      <div class="console-brand">
-        <img class="console-logo" src="/gde-claw-logo.svg" alt="" /><strong
-          >GDE Claw</strong
-        >
-      </div>
-      <nav :aria-label="t('card.title')">
-        <button
-          class="console-nav"
-          :class="{
-            active:
-              home || activeMode === 'recording' || activeMode === 'recordings',
-          }"
-          @click="navigate('home')"
-        >
-          <WorkbenchIcon name="workflow" />{{ t('card.nav') }}
-        </button>
-      </nav>
-      <h2 class="recent-heading">{{ t('card.recentHeading') }}</h2>
-      <div class="recent-list">
-        <button
-          v-for="entry in recent"
-          :key="entry.id"
-          :class="{ active: selectedId === entry.id }"
-          :title="entry.name"
-          @click="openCard(entry)"
-        >
-          <span>{{ entry.name }}</span
-          ><time :datetime="entry.lastVisitedAt">{{
-            relativeTime(entry.lastVisitedAt)
-          }}</time>
-        </button>
-        <p v-if="!recent.length" class="recent-empty">{{ t('card.recentEmpty') }}</p>
-      </div>
-      <nav v-if="devEnabled" class="console-secondary-nav" :aria-label="t('card.devTools')">
-
-        <button
-          v-if="devEnabled"
-          :class="{ active: !home && activeMode === 'agent' }"
-          @click="navigate('agent')"
-        >
-          {{ t('card.devTools') }}
-        </button>
-      </nav>
-    </aside>
     <div class="console-content">
       <RecordingCatalog
         v-if="home"

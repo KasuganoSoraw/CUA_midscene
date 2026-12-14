@@ -3,7 +3,7 @@ import type {
   RecordingCard,
   RecordingCardPage,
 } from '../../../shared/recording-cards';
-import homeRecordIcon from '../assets/ucd/home-record-black.svg';
+import skillsEmptyIcon from '../assets/ucd/skills-empty.svg';
 import WorkbenchIcon from './WorkbenchIcon.vue';
 import { useI18n } from '../i18n';
 const { t, formatDateTime } = useI18n();
@@ -36,7 +36,7 @@ function date(value: string): string {
 <template>
   <section class="recording-home" :aria-label="t('card.homeTitle')">
     <header class="catalog-heading">
-      <h1><img :src="homeRecordIcon" alt="" />{{ t('card.homeTitle') }}</h1>
+      <h1>{{ t('card.homeTitle') }}</h1>
       <div class="catalog-tools">
         <label class="card-search"
           ><span class="sr-only">{{ t('card.homeTitle') }}</span
@@ -57,9 +57,13 @@ function date(value: string): string {
         <button class="text-button" @click="emit('retry')">{{ t('card.retry') }}</button>
       </div>
       <p v-if="busy" class="catalog-feedback" role="status">{{ t('card.loading') }}</p>
-      <p v-else-if="!result.cards.length && !error" class="catalog-feedback">
-        {{ query ? t('card.noMatch') : t('card.empty') }}
+      <p v-else-if="!result.cards.length && !error && query" class="catalog-feedback">
+        {{ t('card.noMatch') }}
       </p>
+      <div v-else-if="!result.cards.length && !error" class="home-empty-state">
+        <img class="home-empty-icon" :src="skillsEmptyIcon" alt="" />
+        <span class="home-empty-label">{{ t('common.noData') }}</span>
+      </div>
       <div class="recording-card-grid" :aria-busy="busy">
         <article
           v-for="card in result.cards"
