@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { stringify } from 'yaml';
+import { dump } from 'js-yaml';
 import {
   defaultRecordedSkillStrategy, type CuaSkillManifest, type GenerationLanguage, type JsonObject,
   type ShowuiTrace, type SkillTaskManifest,
@@ -77,7 +77,7 @@ ${example}
 ${example}
 \`\`\`
 `;
-  return `---\n${stringify({ name: metadata.name, description }).trim()}\n---\n\n# ${metadata.name}\n\n${metadata.goal}\n\n`
+  return `---\n${dump({ name: metadata.name, description }).trim()}\n---\n\n# ${metadata.name}\n\n${metadata.goal}\n\n`
     + instructions;
 }
 

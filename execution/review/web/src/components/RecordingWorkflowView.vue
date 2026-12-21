@@ -3,8 +3,7 @@ import { skillGenerationProgress } from '../recording-progress';
 import folderIcon from '../assets/ucd/record-floder.svg';
 import copyIcon from '../assets/ucd/record-copy.svg';
 import importantIcon from '../assets/ucd/record-important.svg';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
+import { Marked } from 'marked';
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 import App from '../App.vue';
 import RecordingWorkspace from './RecordingWorkspace.vue';
@@ -49,8 +48,16 @@ const root = `/api/recording-cards/${encodeURIComponent(props.card.id)}`;
 let poll: ReturnType<typeof setInterval> | undefined;
 let fetching = false;
 let disposed = false;
+// 保留 Markdown 排版，预览不加载外部图片、不生成链接或原始 HTML。
+const markdown = new Marked({
+  renderer: {
+    html: () => '',
+    image: () => '',
+    link({ tokens }) { return this.parser.parseInline(tokens); },
+  },
+});
 const renderedContent = computed(() =>
-  DOMPurify.sanitize(marked.parse((result.value?.content ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''), { async: false }) as string),
+  markdown.parse((result.value?.content ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''), { async: false }),
 );
 const phase = computed(() => status.value?.phase ?? 'idle');
 const activeStep = computed(() => selectedStep.value ?? (phase.value === 'idle' ? 1 : 2));

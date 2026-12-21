@@ -24,7 +24,7 @@ test('导入使用动态 URL、查询参数与原生 multipart，不发送额外
       assert.equal(url.pathname, '/api/gdeclaw/skills/import');
       assert.deepEqual([...url.searchParams], [['enable', 'true'], ['target_name', 'alarm-query']]);
       assert.equal(init?.method, 'POST');
-      assert.equal(init?.headers, undefined);
+      assert.deepEqual([...new Headers(init?.headers).keys()], []);
       assert.equal(init?.redirect, 'error');
       assert.ok(init?.body instanceof FormData);
       assert.deepEqual([...init.body.keys()], ['file']);

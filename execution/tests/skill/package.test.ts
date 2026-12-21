@@ -43,8 +43,8 @@ test('Skill 发布物只声明 TypeScript 运行时和必要资产', async () =>
   assert.equal(packageJson.scripts?.prepack, 'npm run build');
   assert.equal(packageJson.engines?.node, '>=20.18.1');
   assert.equal(packageJson.overrides?.['fetch-socks']?.undici, '7.30.0');
-  assert.match(packageJson.dependencies?.fastify ?? '', /^\^5\./);
-  assert.match(packageJson.dependencies?.['@fastify/static'] ?? '', /^\^8\./);
+  assert.equal(packageJson.dependencies?.fastify, '5.12.9');
+  assert.equal(packageJson.dependencies?.['@fastify/static'], undefined);
   assert.deepEqual(
     new Set(packageJson.files),
     new Set([

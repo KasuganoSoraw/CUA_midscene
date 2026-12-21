@@ -1,7 +1,7 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { parseYamlScript } from '@midscene/core/yaml';
-import { parse, stringify } from 'yaml';
+import { CORE_SCHEMA, dump, load } from 'js-yaml';
 import type { JsonObject, TaskAssetManifest } from '../contracts/types.js';
 
 const placeholderPattern = /\{\{([a-z][a-z0-9-]*)\}\}/g;
@@ -55,7 +55,7 @@ export async function readYamlDocument(sourcePath: string): Promise<JsonObject> 
   const absolutePath = path.resolve(sourcePath);
   let document: unknown;
   try {
-    document = parse(await readFile(absolutePath, 'utf8'));
+    document = load(await readFile(absolutePath, 'utf8'), { schema: CORE_SCHEMA });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     throw new Error(`读取并解析 Midscene YAML 失败：${absolutePath}\n${message}`);
@@ -67,7 +67,7 @@ export async function readYamlDocument(sourcePath: string): Promise<JsonObject> 
 
 export function dumpYamlDocument(document: JsonObject): string {
   validateYamlDocument(document, 'YAML output');
-  return stringify(document, { lineWidth: 120 });
+  return dump(document, { lineWidth: 120, noRefs: true });
 }
 
 export async function writeYamlDocument(sourcePath: string, document: JsonObject): Promise<void> {

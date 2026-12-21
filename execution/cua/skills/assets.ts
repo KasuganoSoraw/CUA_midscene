@@ -1,6 +1,6 @@
 import { lstat, readFile, readdir, realpath } from 'node:fs/promises';
 import path from 'node:path';
-import { parseDocument } from 'yaml';
+import { CORE_SCHEMA, load } from 'js-yaml';
 import type { CuaSkillManifest, JsonObject, ResolvedTaskResult, SkillCatalogItem, SkillDescription, SkillTaskManifest } from '../contracts/types.js';
 import { readJsonContract, readProcessedLog, readShowuiTrace, validateContract } from '../contracts/validation.js';
 import { readYamlDocument, resolveYamlInputs, validateRecordedTaskDocument } from '../task/yaml-task.js';
@@ -14,14 +14,17 @@ export interface SkillAsset {
   document: JsonObject;
 }
 
-function parseSkillFrontmatter(text: string): Record<string, unknown> {
+export function parseSkillFrontmatter(text: string): Record<string, unknown> {
   const match = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(text);
   if (!match) throw new Error('SKILL.md 缺少合法 frontmatter');
-  const document = parseDocument(match[1], { uniqueKeys: true });
-  if (document.errors.length) throw new Error(`SKILL.md frontmatter 非法：${document.errors[0].message}`);
-  const metadata = document.toJS() as Record<string, unknown> | null;
+  let metadata: unknown;
+  try {
+    metadata = load(match[1], { schema: CORE_SCHEMA });
+  } catch (error) {
+    throw new Error(`SKILL.md frontmatter 非法：${error instanceof Error ? error.message : String(error)}`);
+  }
   if (!metadata || typeof metadata !== 'object' || Array.isArray(metadata)) throw new Error('SKILL.md frontmatter 必须是对象');
-  return metadata;
+  return metadata as Record<string, unknown>;
 }
 
 export function parseSkillName(text: string): string {
