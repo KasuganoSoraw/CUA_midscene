@@ -97,10 +97,14 @@ export function spawnPythonWorker(
 // is a technical stack trace that carries no value for end users.
 const FRIENDLY_ERRORS: Record<string, readonly [RegExp, string][]> = {
   'zh-CN': [
+    [/^SKILL_ZIP_EXISTS$/, 'EEXIST：Skill ZIP 已存在'],
+    [/^SKILL_ZIP_INVALID$/, 'ZIP 已损坏或与草稿不一致，请重新生成技能'],
     [/no executable action steps/i, '录制中没有可生成技能的操作步骤，请至少录制一个有效操作后重试。'],
     [/skill directory already exists/i, '该技能已存在，可打开技能编辑器查看。'],
   ],
   'en-US': [
+    [/^SKILL_ZIP_EXISTS$/, 'EEXIST: Skill ZIP already exists'],
+    [/^SKILL_ZIP_INVALID$/, 'Invalid ZIP or draft mismatch. Regenerate the skill.'],
     [/no executable action steps/i, 'The recording has no executable action steps to generate a skill. Please record at least one effective operation and try again.'],
     [/skill directory already exists/i, 'The skill already exists. Open the skill editor to review it.'],
   ],

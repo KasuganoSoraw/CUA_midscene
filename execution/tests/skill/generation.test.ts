@@ -64,10 +64,10 @@ test('Skill 根配置遵循进程、env.local、env 顺序且不回退到 projec
   }
 });
 
-test('录制生成在独立目录打包，经宿主导入后读取正式资产，不直接安装', async () => {
+test('录制生成在独立目录打包，经宿主导入后读取正式资产，不直接安装', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-skill-generation-'));
   try {
-    const options = await recordingSkillFixture(root);
+    const options = await recordingSkillFixture(t, root);
     let parserCalls = 0;
     const result = await createSkillFromRecording(options, {
       runRecorder: async () => { parserCalls += 1; },
@@ -91,10 +91,10 @@ test('录制生成在独立目录打包，经宿主导入后读取正式资产�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('英文生成语言贯穿解析器、步骤和新 Skill 资产', async () => {
+test('英文生成语言贯穿解析器、步骤和新 Skill 资产', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-skill-english-'));
   try {
-    const options = await recordingSkillFixture(root);
+    const options = await recordingSkillFixture(t, root);
     const tracePath = path.join(options.recording, 'Recording_1_trace.json');
     const trace = JSON.parse(await readFile(tracePath, 'utf8'));
     trace.skill = { name: 'network-alarm-search', description: 'Search network alarms', goal: 'Show matching alarms' };
@@ -115,10 +115,10 @@ test('英文生成语言贯穿解析器、步骤和新 Skill 资产', async () =
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('普通 Skill 重名自动追加后缀，所有权威身份一致且原始证据不变', async () => {
+test('普通 Skill 重名自动追加后缀，所有权威身份一致且原始证据不变', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-generation-conflict-'));
   try {
-    const options = await recordingSkillFixture(root);
+    const options = await recordingSkillFixture(t, root);
     const ordinary = path.join(options.skillsRoot, 'ordinary-directory');
     await mkdir(ordinary, { recursive: true });
     const markdown = '---\nname: network-alarm-search\ndescription: ordinary\n---\n';
@@ -146,10 +146,10 @@ test('普通 Skill 重名自动追加后缀，所有权威身份一致且原始�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('宿主报告成功但正式目录不可发现时明确失败，并保留 ZIP', async () => {
+test('宿主报告成功但正式目录不可发现时明确失败，并保留 ZIP', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-generation-discovery-'));
   try {
-    const options = await recordingSkillFixture(root);
+    const options = await recordingSkillFixture(t, root);
     await assert.rejects(createSkillFromRecording(options, {
       runRecorder: async () => {}, fetch: async () => Response.json({ success: true }),
     }), /已报告导入成功.*CUA_SKILLS_ROOT/);
@@ -160,10 +160,10 @@ test('宿主报告成功但正式目录不可发现时明确失败，并保留 Z
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('导入 409 不覆盖已存在资产、不换名重传，ZIP 保留用于排查', async () => {
+test('导入 409 不覆盖已存在资产、不换名重传，ZIP 保留用于排查', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-generation-409-'));
   try {
-    const options = await recordingSkillFixture(root);
+    const options = await recordingSkillFixture(t, root);
     let calls = 0;
     await assert.rejects(createSkillFromRecording(options, {
       runRecorder: async () => {}, fetch: async (_url, init) => {
@@ -183,11 +183,11 @@ test('导入 409 不覆盖已存在资产、不换名重传，ZIP 保留用于�
   } finally { await rm(root, { recursive: true, force: true }); }
 });
 
-test('缺少宿主地址在模型解析前失败，组装校验失败仅清理本次临时目录', async () => {
+test('缺少宿主地址在模型解析前失败，组装校验失败仅清理本次临时目录', async (t) => {
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-generation-errors-'));
   const previous = process.env.GDECLAW_API_BASE_URL;
   try {
-    const options = await recordingSkillFixture(root);
+    const options = await recordingSkillFixture(t, root);
     process.env.GDECLAW_API_BASE_URL = '';
     let parserCalls = 0;
     const runRecorder = async () => { parserCalls += 1; };

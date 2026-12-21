@@ -41,7 +41,7 @@ async function deleteOldSkills(options: SyncOptions, draftRoot: string, state: G
   options.beforeDelete?.(state.oldNames);
   for (const name of state.oldNames) {
     if (state.deletedNames.includes(name)) continue;
-    const backup = await backupGenerationSkill(options.skillsRoot, draftRoot, name);
+    const backup = await backupGenerationSkill(options.skillsRoot, draftRoot, name, options.executionRoot);
     if (backup) options.log(`旧版本备份：${backup}`);
   }
   for (const name of state.oldNames) {
@@ -69,7 +69,7 @@ export async function synchronizeGeneration(options: SyncOptions, status: Workfl
   const name = generatedSkillName(status);
   options.log('正在校验新技能资产和 ZIP。');
   const asset = await readSkill(status.draftRoot, name);
-  await ensureSkillArchive(asset.root, name, path.join(status.draftRoot, `${name}.zip`));
+  await ensureSkillArchive(asset.root, name, path.join(status.draftRoot, `${name}.zip`), options);
   if (!dependencies.publish) await resolveSkillImportEndpoint(options.executionRoot);
   const state = await syncState(options, status);
   if (!state.confirmed) {

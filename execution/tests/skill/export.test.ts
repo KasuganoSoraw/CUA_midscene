@@ -3,25 +3,34 @@ import { access, mkdir, mkdtemp, readFile, readdir, realpath, rm, symlink, write
 import path from 'node:path';
 import os from 'node:os';
 import test from 'node:test';
-import { unzipSync } from 'fflate';
-import { createSkillArchive } from '../../cua/skills/archive.js';
+import { readFixtureZip, useArchivePython } from '../helpers/archive-python.js';
+import { backupGenerationSkill } from '../../review/service/generation-backup.js';
+import { synchronizeGeneration } from '../../review/service/generation-sync.js';
+import { createSkillArchive, ensureSkillArchive } from '../../cua/skills/archive.js';
 import { availableSkillName, occupiedSkillNames } from '../../cua/skills/names.js';
 import { listSkills } from '../../cua/skills/assets.js';
 import { resolveSkillExportRoot } from '../../cua/data-paths.js';
 import { createSkillFixture } from '../helpers/skill-fixture.js';
 
-test('ZIP 直接包含单个 Skill 文件与证据，没有额外临时目录包装', async () => {
+test('ZIP 直接包含单个 Skill 文件与证据，没有额外临时目录包装', async (t) => {
+  const options = { pythonExecutable: useArchivePython(t) };
   const root = await mkdtemp(path.join(os.tmpdir(), 'cua-skill-zip-'));
   try {
     const source = await createSkillFixture(path.join(root, 'skills'));
     await writeFile(path.join(source, 'source', '定位图.png'), 'image bytes');
     const zipPath = path.join(root, 'alarm-query.zip');
-    await createSkillArchive(source, 'alarm-query', zipPath);
-    const entries = unzipSync(await readFile(zipPath));
+    await createSkillArchive(source, 'alarm-query', zipPath, options);
+    const entries = readFixtureZip(await readFile(zipPath));
     assert.deepEqual(Object.keys(entries).sort(), ['SKILL.md', 'cua-manifest.json', 'source/processed-log-sc.json', 'source/showui-trace.json', 'source/定位图.png', 'task.json', 'task.yaml']);
     assert.equal(new TextDecoder().decode(entries['source/定位图.png']), 'image bytes');
     await assert.rejects(createSkillArchive(source, 'alarm-query', path.join(source, 'archive.zip')), /不能位于/);
-    await assert.rejects(createSkillArchive(source, 'alarm-query', zipPath), /EEXIST/);
+    await assert.rejects(createSkillArchive(source, 'alarm-query', zipPath, options), /EEXIST/);
+    await ensureSkillArchive(source, 'alarm-query', zipPath, options);
+    await writeFile(path.join(source, 'source', '定位图.png'), 'other bytes');
+    await assert.rejects(ensureSkillArchive(source, 'alarm-query', zipPath, options), /不一致|mismatch/);
+    await writeFile(zipPath, 'broken');
+    await assert.rejects(ensureSkillArchive(source, 'alarm-query', zipPath, options), /损坏|Invalid/);
+    assert.equal(await readFile(zipPath, 'utf8'), 'broken');
     const outside = path.join(root, 'outside');
     await mkdir(outside);
     await symlink(outside, path.join(source, 'linked'), 'junction');
@@ -89,4 +98,44 @@ test('临时根支持系统默认与配置优先级，拒绝正式根及链接�
     if (previous === undefined) delete process.env.CUA_SKILL_EXPORT_TEMP_ROOT; else process.env.CUA_SKILL_EXPORT_TEMP_ROOT = previous;
     await rm(root, { recursive: true, force: true });
   }
+});
+
+test('备份从指定 executionRoot 解析 Python，重试校验旧包且不覆盖损坏的备份', async (t) => {
+  const python = useArchivePython(t);
+  const root = await mkdtemp(path.join(os.tmpdir(), 'cua-archive-backup-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const skills = path.join(root, 'skills');
+  const draft = path.join(root, 'draft');
+  const executionRoot = path.join(root, 'execution');
+  await createSkillFixture(skills);
+  await writeFile(path.join(root, '.env.local'), `CUA_PYTHON_EXECUTABLE=${python}\n`);
+  const backup = () => backupGenerationSkill(skills, draft, 'alarm-query', executionRoot);
+  const zip = await backup();
+  assert.ok(zip);
+  assert.equal(await backup(), zip);
+  await writeFile(zip, 'broken');
+  await assert.rejects(backup(), /损坏|Invalid/);
+  assert.equal(await readFile(zip, 'utf8'), 'broken');
+});
+
+test('工作台发现损坏的草稿 ZIP 时，在删除和上传之前停止', async (t) => {
+  const python = useArchivePython(t);
+  const dataRoot = await mkdtemp(path.join(os.tmpdir(), 'cua-broken-draft-'));
+  t.after(() => rm(dataRoot, { recursive: true, force: true }));
+  const skillsRoot = path.join(dataRoot, 'skills');
+  const draftRoot = path.join(dataRoot, 'workbench', 'drafts', 'draft');
+  await createSkillFixture(draftRoot);
+  const old = await createSkillFixture(skillsRoot);
+  await writeFile(path.join(dataRoot, '.env.local'), `CUA_PYTHON_EXECUTABLE=${python}\n`);
+  await writeFile(path.join(draftRoot, 'alarm-query.zip'), 'broken');
+  const calls: string[] = [];
+  await assert.rejects(synchronizeGeneration({
+    dataRoot, skillsRoot, executionRoot: path.join(dataRoot, 'execution'),
+    log: () => {}, beforeDelete: () => { calls.push('delete'); },
+  }, {
+    draftRoot, skillName: 'alarm-query', cardId: 'card', recordingId: 'recording',
+    phase: 'publishing', error: '', log: '',
+  }, { publish: async () => { calls.push('publish'); } }), /损坏|Invalid/);
+  assert.deepEqual(calls, []);
+  await access(path.join(old, 'SKILL.md'));
 });

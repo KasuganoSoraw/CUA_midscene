@@ -87,7 +87,7 @@ task.json 使用 skillName、title、description、goal、source 和 inputs，�
 
 ## 原生 Skill 导入
 
-单 Skill ZIP 使用 fflate 生成，文件直接位于归档根，不包含临时任务目录或 Skill 名称外层：
+单 Skill ZIP 由 Python 标准库 zipfile 创建并逐文件校验。发布草稿和备份时也需通过 CUA_PYTHON_EXECUTABLE 指向安装了配套 cua-record wheel 的解释器。ZIP 文件直接位于归档根，不包含临时任务目录或 Skill 名称外层：
 
 ```text
 <skill-name>.zip

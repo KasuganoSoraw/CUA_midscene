@@ -30,7 +30,7 @@ async function copyBackup(source: string, root: string, name: string): Promise<v
   } finally { await rm(stage, { recursive: true, force: true }); }
 }
 
-export async function backupGenerationSkill(skillsRoot: string, draftRoot: string, name: string): Promise<string | undefined> {
+export async function backupGenerationSkill(skillsRoot: string, draftRoot: string, name: string, executionRoot?: string): Promise<string | undefined> {
   if (!await skillExists(skillsRoot, name)) return undefined;
   return withSkillWriteLock(skillsRoot, name, async () => {
     const source = await readSkill(skillsRoot, name);
@@ -39,7 +39,7 @@ export async function backupGenerationSkill(skillsRoot: string, draftRoot: strin
     const backup = await readSkill(root, name);
     await assertSkillDirectoryMatches(source.root, backup.root);
     const zipPath = path.join(root, `${name}.zip`);
-    await ensureSkillArchive(backup.root, name, zipPath);
+    await ensureSkillArchive(backup.root, name, zipPath, { executionRoot });
     return zipPath;
   });
 }

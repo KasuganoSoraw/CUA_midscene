@@ -1,10 +1,11 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { unzipSync } from 'fflate';
+import type { TestContext } from 'node:test';
+import { readFixtureZip, useArchivePython } from './archive-python.js';
 import { parseSkillName } from '../../cua/skills/assets.js';
 import { assembleSkillFixture } from './skill-fixture.js';
 
-export async function recordingSkillFixture(root: string, name = 'network-alarm-search') {
+export async function recordingSkillFixture(t: TestContext, root: string, name = 'network-alarm-search') {
   const fixture = path.join(root, 'fixture');
   const recording = path.join(root, 'Recording_1');
   const skillsRoot = path.join(root, 'skills');
@@ -20,13 +21,13 @@ export async function recordingSkillFixture(root: string, name = 'network-alarm-
     await writeFile(path.join(recording, `Recording_1_${suffix}.json`), log);
   }
   await writeFile(path.join(root, '.env.local'), `GDECLAW_API_BASE_URL=http://127.0.0.1:51999\nCUA_SKILL_EXPORT_TEMP_ROOT=${exportRoot}\n`);
-  return { recording, skillsRoot, exportRoot, executionRoot: path.join(root, 'execution'), pythonExecutable: process.execPath };
+  return { recording, skillsRoot, exportRoot, executionRoot: path.join(root, 'execution'), pythonExecutable: useArchivePython(t) };
 }
 
 export async function installImportedFixture(form: FormData, skillsRoot: string): Promise<string> {
   const file = form.get('file');
   if (!(file instanceof Blob)) throw new Error('missing ZIP file');
-  const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+  const entries = readFixtureZip(new Uint8Array(await file.arrayBuffer()));
   const name = parseSkillName(new TextDecoder().decode(entries['SKILL.md']));
   const root = path.join(skillsRoot, name);
   await mkdir(skillsRoot, { recursive: true });
