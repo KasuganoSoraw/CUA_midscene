@@ -187,11 +187,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     repository = Path(__file__).resolve().parents[1]
     parser.add_argument("--repository", type=Path, default=repository)
-    parser.add_argument(
-        "--output",
-        type=Path,
-        default=repository / "dist" / "computer-use-component",
-    )
+    parser.add_argument("--format", choices=("component", "wheel"), default="component")
+    parser.add_argument("--output", type=Path, help="Component 目录或 SDK wheel 输出目录")
     parser.add_argument("--uv", help="uv executable")
     parser.add_argument("--npm", help="npm executable")
     parser.add_argument("--force", action="store_true")
@@ -201,17 +198,26 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
-        output = build_component(
-            args.repository,
-            args.output,
-            uv_executable=args.uv,
-            npm_executable=args.npm,
-            force=args.force,
-        )
+        dist = args.repository.resolve() / "dist"
+        if args.format == "wheel":
+            from scripts.sdk_wheel import pack_sdk
+
+            with tempfile.TemporaryDirectory(prefix="cua-") as tmp:
+                component = build_component(
+                    args.repository, Path(tmp) / "component",
+                    uv_executable=args.uv, npm_executable=args.npm,
+                )
+                output = pack_sdk(component, args.output or dist, force=args.force)
+        else:
+            output = build_component(
+                args.repository, args.output or dist / "computer-use-component",
+                uv_executable=args.uv, npm_executable=args.npm, force=args.force,
+            )
     except (ComponentValidationError, OSError, RuntimeError, subprocess.CalledProcessError) as error:
         print(f"组件构建失败：{error}", file=sys.stderr)
         return 1
-    print(f"Computer-Use Component: {output}")
+    label = "SDK" if args.format == "wheel" else "Component"
+    print(f"Computer-Use {label}: {output}")
     return 0
 
 

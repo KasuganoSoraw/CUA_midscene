@@ -10,12 +10,51 @@
 | `recorder/` | `src/`、`pyproject.toml`、`uv.lock` |
 | `record/` | `src/`（含默认 prompt 资源）、`pyproject.toml`、`uv.lock`、包 README、`LICENSE` |
 | `execution/` | `cua/`、`cli/`、`executors/`、`runtime-bridge/`、`review/`、`schemas/`、npm 声明和 lock、TypeScript/Vite 配置 |
-| `scripts/` | `__init__.py`、`build_component.py`、`component_manifest.py`、`verify_component.py`、`smoke_component.py` |
+| `scripts/` | `__init__.py`、`build_component.py`、`component_manifest.py`、`verify_component.py`、`smoke_component.py`、`sdk_wheel.py`、`sdk_resources.py`、`smoke_sdk.py` |
 | 根目录 | `component.toml`、`CUA_VERSION`、本说明和 Git 忽略规则 |
 
 工作台提供录制、任务复核和人工执行，也是 `cua_workbench` 的运行依赖。Python 包 README 是 wheel 构建元数据，definition Markdown 和默认 prompt JSON 是运行资源，不能按文件扩展名排除。
 
 `main` 是 CUA 源码开发与完整测试的事实源。本分支只维护交付范围、必要构建配置和集成说明；宿主的注册、会话、事件适配和产品生命周期代码留在宿主仓，不进入 CUA 模型 prompt 或 Runtime。
+
+## 独立 SDK wheel（业务方已有 GDEClaw WHL）
+
+在目标系统和架构上构建。Windows x64 使用 x64 Python 和 x64 Node.js，建议使用短路径，避免深层 node_modules 超过 Windows 路径限制。需要 Python 3.11+、uv、Node.js 20.18.1+、npm 和可访问的依赖源。与 GDEClaw 一起使用时按其要求选 Python 3.12 或 3.13。
+
+```powershell
+python scripts/build_component.py --format wheel --force
+```
+
+输出为 `dist/cua_sdk-<版本>-py3-none-win_amd64.whl`（Windows x64）。版本来自 component.toml。可用 `--output <目录>` 指定输出目录。构建复用 Component 流程，使用独立临时目录，成功后只替换同名 SDK 文件。省略 `--format wheel` 仍生成原有 Component。
+
+将业务方的 GDEClaw wheel 和 SDK wheel 放到同一个干净目录，使用后端实际运行的 Python 安装。请使用新环境，避免与旧的三个独立发行包同时拥有相同文件。第三方 Python 依赖仍需通过 pip 源或离线依赖目录提供。
+
+```powershell
+$gde = (Get-Item .\hw_gde_aoc_gdeclaw-*.whl).FullName
+$sdk = (Get-Item .\cua_sdk-*.whl).FullName
+python -m pip install $gde $sdk
+python -m pip check
+python -c "import cua_sdk; print(cua_sdk.runtime_root())"
+```
+
+SDK 保留 cua_agent、cua_record、cua_recorder 顶层导入和 CLI。它携带 Worker、Workbench 及 npm 生产依赖，宿主提供 Node.js。Electron 主进程在启动后端前取得 Runtime 绝对路径，并将两个变量传给子进程。下面的 pythonExecutable 必须和安装 SDK 的解释器一致。
+
+```ts
+import { execFileSync, spawn } from 'node:child_process';
+
+const root = execFileSync(pythonExecutable, [
+  '-X', 'utf8', '-c', 'import cua_sdk; print(cua_sdk.runtime_root())'
+], { encoding: 'utf8' }).trim();
+spawn(pythonExecutable, backendArgs, { env: {
+  ...process.env,
+  GDECLAW_COMPUTER_USE_ROOT: root,
+  GDECLAW_JS_RUNTIME_EXECUTABLE: process.execPath,
+}});
+```
+
+复用 Electron 需要启用 RunAsNode，GDEClaw 在启动 Worker 时设置 ELECTRON_RUN_AS_NODE=1。也可直接传入兼容的 node.exe 绝对路径。安装 SDK 不会修改系统环境变量。
+
+安装后可在仓库根目录用同一 Python 运行 `python scripts/smoke_sdk.py`。默认使用 PATH 中的 node，可传 `--javascript <node.exe 路径>`。检查隔离导入、静态资源和 Worker catalog 请求，不执行桌面操作。
 
 ## 构建与验证
 
