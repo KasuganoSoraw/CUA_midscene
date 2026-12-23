@@ -1,11 +1,10 @@
 import { deleteHostSkill } from '../../cua/skills/host-delete.js';
-import { parseDocument } from 'yaml';
 import type { WorkflowResult } from '../shared/workflow.js';
 import { createHash } from 'node:crypto';
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
 import type { SkillTaskManifest } from '../../cua/contracts/types.js';
-import { readSkill, validateSkillDraft, type SkillAsset } from '../../cua/skills/assets.js';
+import { parseSkillFrontmatter, readSkill, validateSkillDraft, type SkillAsset } from '../../cua/skills/assets.js';
 import { withSkillWriteLock } from '../../cua/skills/lock.js';
 import { requireSkillName, safeSkillFile } from '../../cua/skills/paths.js';
 import { dumpYamlDocument } from '../../cua/task/yaml-task.js';
@@ -105,8 +104,7 @@ export async function deleteReviewSkill(skillsRoot: string, name: string, option
 export async function loadPublishedSkillResult(skillsRoot: string, name: string): Promise<WorkflowResult> {
   const asset = await readSkill(skillsRoot, name);
   const content = await readFile(await safeSkillFile(asset.root, 'SKILL.md'), 'utf8');
-  const frontmatter = /^---\r?\n([\s\S]*?)\r?\n---(?:\r?\n|$)/.exec(content);
-  const fields = frontmatter ? parseDocument(frontmatter[1]).toJS() as Record<string, unknown> : {};
+  const fields = parseSkillFrontmatter(content);
   const metadata = fields.metadata && typeof fields.metadata === 'object'
     ? fields.metadata as Record<string, unknown> : {};
   const version = fields.version ?? metadata.version;

@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
-import { stringify } from 'yaml';
+import { dump } from 'js-yaml';
 import {
   defaultRecordedSkillStrategy, type CuaSkillManifest, type GenerationLanguage, type JsonObject,
   type ShowuiTrace, type SkillTaskManifest,
@@ -77,7 +77,7 @@ ${example}
 ${example}
 \`\`\`
 `;
-  return `---\n${stringify({ name: metadata.name, description }).trim()}\n---\n\n# ${metadata.name}\n\n${metadata.goal}\n\n`
+  return `---\n${dump({ name: metadata.name, description }).trim()}\n---\n\n# ${metadata.name}\n\n${metadata.goal}\n\n`
     + instructions;
 }
 
@@ -110,14 +110,14 @@ async function assembleSkill(stage: string, recording: string, metadata: Generat
 }
 
 async function exportSkill(exportRoot: string, recording: string, metadata: GeneratedSkillMetadata,
-  assets: Awaited<ReturnType<typeof generatedAssets>>, language: GenerationLanguage): Promise<string> {
+  assets: Awaited<ReturnType<typeof generatedAssets>>, language: GenerationLanguage, pythonExecutable: string): Promise<string> {
   const workspace = await mkdtemp(path.join(exportRoot, 'cua-skill-export-'));
   const stage = path.join(workspace, metadata.name);
   const zipPath = path.join(workspace, `${metadata.name}.zip`);
   try {
     await mkdir(stage);
     await assembleSkill(stage, recording, metadata, assets, language);
-    await createSkillArchive(stage, metadata.name, zipPath);
+    await createSkillArchive(stage, metadata.name, zipPath, { pythonExecutable });
     return zipPath;
   } catch (error) {
     await rm(assertContained(exportRoot, workspace), { recursive: true, force: true });
@@ -144,7 +144,7 @@ export async function createSkillFromRecording(options: {
   const assets = await generatedAssets(options.recording);
   const metadata = readGeneratedSkillMetadata(await readShowuiTrace(assets.tracePath));
   metadata.name = availableSkillName(metadata.name, await occupiedSkillNames(options.skillsRoot));
-  const zipPath = await exportSkill(exportRoot, options.recording, metadata, assets, options.language ?? 'zh-CN');
+  const zipPath = await exportSkill(exportRoot, options.recording, metadata, assets, options.language ?? 'zh-CN', pythonExecutable);
   await importSkillArchive({ url: skillImportUrl(metadata.name, endpoint), skillName: metadata.name, zipPath }, dependencies);
   try { await readSkill(options.skillsRoot, metadata.name); }
   catch (error) {
@@ -182,7 +182,7 @@ export async function publishRecordingDraft(options: {
   const asset = await readSkill(options.draftRoot, options.skillName);
   const endpoint = await resolveSkillImportEndpoint(options.executionRoot);
   const zipPath = path.join(options.draftRoot, `${options.skillName}.zip`);
-  await ensureSkillArchive(asset.root, options.skillName, zipPath);
+  await ensureSkillArchive(asset.root, options.skillName, zipPath, options);
   await importSkillArchive({ url: skillImportUrl(options.skillName, endpoint), skillName: options.skillName, zipPath }, dependencies);
   await readSkill(options.skillsRoot, options.skillName);
 }

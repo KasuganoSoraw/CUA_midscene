@@ -1,6 +1,7 @@
-import { lstat, readFile, readdir, writeFile } from 'node:fs/promises';
+import { lstat, readFile, readdir } from 'node:fs/promises';
 import path from 'node:path';
-import { unzipSync, zip } from 'fflate';
+import { packageRoot } from '../package-root.js';
+import { resolvePythonExecutable, runPythonWorker } from '../python-worker.js';
 import { readSkillDirectory } from './assets.js';
 import { safeSkillFile } from './paths.js';
 
@@ -14,19 +15,31 @@ async function archiveEntries(root: string, relative = '', files: Record<string,
   return files;
 }
 
-export async function createSkillArchive(root: string, skillName: string, zipPath: string): Promise<void> {
+interface ArchiveOptions {
+  executionRoot?: string;
+  pythonExecutable?: string;
+}
+
+async function runArchive(action: 'create' | 'verify', root: string, zipPath: string, options: ArchiveOptions) {
+  const executionRoot = options.executionRoot ?? packageRoot;
+  const pythonExecutable = await resolvePythonExecutable(options.pythonExecutable, {
+    executionRoot, devProjectRoot: path.resolve(executionRoot, '..', 'record'),
+  });
+  await runPythonWorker({
+    pythonExecutable, module: 'cua_record.skill_archive',
+    args: [action, path.resolve(root), path.resolve(zipPath)],
+    env: { PYTHONSAFEPATH: '1' },
+  });
+}
+
+export async function createSkillArchive(root: string, skillName: string, zipPath: string, options: ArchiveOptions = {}): Promise<void> {
   await readSkillDirectory(root, skillName);
   const relative = path.relative(root, zipPath);
   if (relative === '' || (relative !== '..' && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))) {
     throw new Error('ZIP 产物不能位于被打包的 Skill 目录内');
   }
-  const entries = await archiveEntries(root);
-  const bytes = await new Promise<Uint8Array>((resolve, reject) => {
-    zip(entries, { level: 6 }, (error, data) => { if (error) reject(error); else resolve(data); });
-  });
-  await writeFile(zipPath, bytes, { flag: 'wx', mode: 0o600 });
+  await runArchive('create', root, zipPath, options);
 }
-
 
 export async function assertSkillDirectoryMatches(expected: string, actual: string): Promise<void> {
   const files = await archiveEntries(expected);
@@ -36,20 +49,15 @@ export async function assertSkillDirectoryMatches(expected: string, actual: stri
   }
 }
 
-export async function ensureSkillArchive(root: string, skillName: string, zipPath: string): Promise<void> {
+export async function ensureSkillArchive(root: string, skillName: string, zipPath: string, options: ArchiveOptions = {}): Promise<void> {
   await readSkillDirectory(root, skillName);
   try {
     const entry = await lstat(zipPath);
     if (!entry.isFile() || entry.isSymbolicLink()) throw new Error('Skill ZIP 必须是普通文件');
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error;
-    await createSkillArchive(root, skillName, zipPath);
+    await createSkillArchive(root, skillName, zipPath, options);
     return;
   }
-  const archived = unzipSync(await readFile(zipPath));
-  const expected = await archiveEntries(root);
-  if (Object.keys(archived).length !== Object.keys(expected).length) throw new Error('已有 ZIP 与草稿不一致，请重新生成技能');
-  for (const [name, bytes] of Object.entries(expected)) {
-    if (!archived[name] || !Buffer.from(bytes).equals(archived[name])) throw new Error('已有 ZIP 与草稿不一致，请重新生成技能');
-  }
+  await runArchive('verify', root, zipPath, options);
 }

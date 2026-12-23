@@ -7,8 +7,7 @@ import videoIcon from '../assets/ucd/video.svg';
 import logIcon from '../assets/ucd/event-log.svg';
 import playIcon from '../assets/ucd/record-play.svg';
 import reportIcon from '../assets/ucd/record-report.svg';
-import { marked } from 'marked';
-import DOMPurify from 'dompurify';
+import { Marked } from 'marked';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import App from '../App.vue';
 import RecordingWorkspace from './RecordingWorkspace.vue';
@@ -111,8 +110,16 @@ const root = `/api/recording-cards/${encodeURIComponent(props.card.id)}`;
 let poll: ReturnType<typeof setInterval> | undefined;
 let fetching = false;
 let disposed = false;
+// 保留 Markdown 排版，预览不加载外部图片、不生成链接或原始 HTML。
+const markdown = new Marked({
+  renderer: {
+    html: () => '',
+    image: () => '',
+    link({ tokens }) { return this.parser.parseInline(tokens); },
+  },
+});
 const renderedContent = computed(() =>
-  DOMPurify.sanitize(marked.parse((result.value?.content ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''), { async: false }) as string),
+  markdown.parse((result.value?.content ?? '').replace(/^---\r?\n[\s\S]*?\r?\n---\r?\n/, ''), { async: false }),
 );
 const phase = computed(() => status.value?.phase ?? 'idle');
 const activeStep = computed(() => selectedStep.value ?? (phase.value === 'idle' ? 1 : 2));
