@@ -7,6 +7,7 @@ import videoIcon from '../assets/ucd/video.svg';
 import logIcon from '../assets/ucd/event-log.svg';
 import playIcon from '../assets/ucd/record-play.svg';
 import reportIcon from '../assets/ucd/record-report.svg';
+import loadingIcon from '../assets/ucd/workflow-loading.svg';
 import { Marked } from 'marked';
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import App from '../App.vue';
@@ -135,6 +136,12 @@ async function generateSkill(): Promise<void> {
 }
 const displayLog = computed(() => (status.value?.log ?? '').replace(/^CUA_TRACE_PROGRESS .*\r?\n?/gm, ''));
 const progress = computed(() => skillGenerationProgress(status.value?.log ?? '', phase.value));
+const progressSteps = computed(() => {
+  const value = progress.value;
+  if (!value) return undefined;
+  const planned = Math.max(value.total - 1, 0);
+  return { planned, completed: value.completed, current: Math.min(value.completed + 1, planned) };
+});
 const running = computed(() => ['analyzing', 'publishing'].includes(phase.value));
 const preparedName = computed(() => generatedSkillName(status.value));
 const progressHeading = computed(() => {
@@ -250,7 +257,16 @@ onUnmounted(() => {
                   <span :style="progress ? { width: `${progress.completed / progress.total * 100}%` } : undefined"></span>
                 </div>
                 <h3>{{ progressHeading }}</h3>
-                <p v-if="running">{{ phase === 'analyzing' ? t('workflow.generatingHelp') : t('workflow.publishingHelp') }}</p>
+                <div v-if="running" class="workflow-progress-body">
+                  <div class="workflow-progress-row">
+                    <img class="workflow-progress-spinner" :src="loadingIcon" alt="" aria-hidden="true" />
+                    <p>{{ phase === 'analyzing' ? t('workflow.generatingHelp') : t('workflow.publishingHelp') }}</p>
+                  </div>
+                  <div v-if="phase === 'analyzing' && progressSteps" class="workflow-progress-text">
+                    <p>{{ t('workflow.plannedSteps', { total: progressSteps.planned, current: progressSteps.current }) }}</p>
+                    <p>{{ t('workflow.generatedSteps', { completed: progressSteps.completed, current: progressSteps.current }) }}</p>
+                  </div>
+                </div>
                 <p v-if="status.error">{{ status.error }}</p>
                 <details v-if="phase === 'failed' && displayLog" class="workflow-error-details"><summary>{{ t('workflow.errorDetails') }}</summary><pre>{{ displayLog }}</pre></details>
                 <pre v-else-if="displayLog">{{ displayLog }}</pre>
@@ -316,7 +332,7 @@ onUnmounted(() => {
             </div>
           </section>
           <div class="workflow-footer">
-            <button class="secondary" @click="reRecord">{{ t('workflow.reRecord') }}</button>
+            <button class="primary" @click="reRecord">{{ t('workflow.reRecord') }}</button>
           </div>
         </template>
         <div v-else-if="phase === 'done'" class="catalog-feedback">
