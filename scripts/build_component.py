@@ -186,11 +186,12 @@ def build_component(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     repository = Path(__file__).resolve().parents[1]
+    parser.add_argument("--format", choices=("component", "teaching-skill"), default="component")
     parser.add_argument("--repository", type=Path, default=repository)
     parser.add_argument(
         "--output",
         type=Path,
-        default=repository / "dist" / "computer-use-component",
+        help="输出目录（示教 Skill 默认 dist，组件默认 dist/computer-use-component）",
     )
     parser.add_argument("--uv", help="uv executable")
     parser.add_argument("--npm", help="npm executable")
@@ -201,9 +202,15 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: Sequence[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        if args.format == "teaching-skill":
+            from scripts.build_teaching_skill import build_skill
+
+            output = build_skill(args.repository, args.output or args.repository / "dist", args.force)
+            print(f"Computer-Use Teaching Skill: {output}")
+            return 0
         output = build_component(
             args.repository,
-            args.output,
+            args.output or args.repository / "dist" / "computer-use-component",
             uv_executable=args.uv,
             npm_executable=args.npm,
             force=args.force,

@@ -75,3 +75,21 @@ git archive --format=zip --output=../cua-integration.zip HEAD
 备份工作台记录时可在关闭控制台后复制 `workbench` 目录，备份和恢复应包含关联的录制与 Skill 资产。
 
 流程详情分为“流程录制、技能生成”两步。录制后支持视频和日志预览，分析过程显示真实进度并可停止。重新生成先校验新包、备份旧正式资产，再按旧名称调用 GDE 删除 API、按新名称导入；确认成功后更新关联并清理旧资产。结果页包含技能详情和简介，步骤保存只更新正式 Skill。失败保留新草稿、旧备份与同步状态，手动重试仍调用宿主 API，服务重启后可以继续。
+
+## 独立示教 Skill
+
+在仓库根目录使用 Python 3.12 执行以下命令，构建只依赖标准库。默认组件构建方式保持不变。
+
+~~~powershell
+python scripts/build_component.py --format teaching-skill --force
+~~~
+
+将 dist/computer-use-teaching.zip 解压到宿主 Agent 的技能目录，保留 computer-use-teaching/SKILL.md 这一层，按宿主要求重新加载。无需另外安装 CUA SDK。运行依赖不随 ZIP 分发。可在联网机器上预下载离线依赖，再将 wheelhouse 交给目标机器。
+
+~~~powershell
+python -m pip download --only-binary=:all: --platform win_amd64 --python-version 312 --implementation cp --abi cp312 -r teaching/requirements.txt -d wheelhouse
+~~~
+
+首次使用由 Agent 按 SKILL.md 创建专用环境，也可以在解压后的 computer-use-teaching 目录手动运行 `py -3.12 scripts/setup.py`。在 Windows 交互桌面验证“帮我录制，将数据保存到 D:\Demo”，通过悬浮框开始和结束，再发送“把刚才的演示生成自然语言操作步骤，保存到 D:\Demo\结果”。检查 steps.md 和本次录制目录中的 *_trace.json。仅生成操作说明，未接入自动回放。
+
+在已安装 teaching/requirements.txt 的 Python 3.12 环境执行 `python -m unittest discover -s tests -p test_teaching_skill.py` 验证压缩包及合成录制处理流程。
